@@ -208,15 +208,14 @@ end
 
 
 # The normalizing constant ∫ f̂_X dx over [summary.lower, summary.upper] ∩ support, by the trapezoidal rule on a fine grid.
-function _normalization_constant(summary::Histogram1D; kernel, degree, h, adaptive, support, start,
-                                 binning)
+function _normalization_constant(summary::Histogram1D, kernel::K, degree, h, adaptive, support, start,
+                                binning) where {K}
   slower, supper = _density_support(kernel, support, start)
   lower = max(float(summary.lower), slower)
   upper = min(float(summary.upper), supper)
   npts = clamp(4 * _nbins(summary), 512, 8192)
-  grid = collect(range(lower, upper; length = npts))
-  vals = density(summary, grid; degree = degree, h = h, adaptive = adaptive,
-                 kernel = kernel, support = support, start = start, normalize = false, binning = binning)
+  grid = range(lower, upper; length = npts)
+  vals = _density_unnormalized(summary, grid, kernel, degree, h, adaptive, support, start, binning)
   Δ = (upper - lower) / (npts - 1)
   return (sum(vals) - 0.5 * (vals[1] + vals[end])) * Δ
 end
@@ -519,118 +518,107 @@ function density(summary::Histogram1D, x::Real; kernel = gaussian_kernel,
                  degree::Integer = 0, h = bandwidth(summary; kernel, degree),
                  adaptive::Bool = false, support = nothing, start = nothing,
                  normalize::Bool = false, binning::Symbol = :linear)
-  if normalize
-    Z = _normalization_constant(summary; degree = degree, h = h, adaptive = adaptive,
-                                kernel = kernel, support = support, start = start, binning = binning)
-    fx = density(summary, x; degree = degree, h = h, adaptive = adaptive, kernel = kernel,
-                 support = support, start = start, normalize = false, binning = binning)
-    return Z > 0 ? fx / Z : fx
-  end
-  if start !== nothing
-    _check_start(kernel, degree, adaptive, support)
-    n = _total(summary)
-    iszero(n) && return 0.0
-    hh = float(h)
-    hh > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
-    params = _start_params(summary, start)
-    counts = _host(summary.counts)
-    centers = _bin_locations(summary, counts, binning)
-    return _parametric_start_eval(counts, centers, n, x, kernel, hh, start, params)
-  end
-  if kernel isa AsymmetricKernel
-    (degree == 0 && !adaptive && support === nothing) ||
-      throw(ArgumentError("the asymmetric kernel is its own degree-0, boundary-free estimator; " *
-                          "`degree`, `adaptive`, and `support` do not apply"))
-    n = _total(summary)
-    iszero(n) && return 0.0
-    bb = float(h)
-    bb > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
-    counts = _host(summary.counts)
-    centers = _bin_locations(summary, counts, binning)
-    return _kde_h(counts, centers, n, x, kernel, bb)   # one degree-0 evaluator, any kernel protocol
-  end
-  degree ≥ 0 || throw(ArgumentError("degree must be ≥ 0 (got $degree)"))
-  (support === nothing || degree == 0) ||
-    throw(ArgumentError("`support` (boundary renormalization) applies to the degree-0 KDE; " *
-                        "degree ≥ 1 (local-log) is already boundary-adaptive (got degree = $degree)"))
-  n = _total(summary)
-  iszero(n) && return 0.0
-  hh = float(h)
-  hh > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
-  counts = _host(summary.counts)
-  centers = _bin_locations(summary, counts, binning)
-  if degree == 0 && !adaptive
-    fx = _kde_h(counts, centers, n, x, kernel, hh)
-    return support === nothing ? fx : fx / _kernel_mass(kernel, x, hh, support[1], support[2])
-  elseif degree == 0
-    h_j, _ = _abramson(counts, centers, n, kernel, hh)
-    fx = _kde_adaptive(counts, centers, n, x, kernel, h_j)
-    return support === nothing ? fx : fx / _kernel_mass(kernel, x, hh, support[1], support[2])
-  end
-  geometric_mean = adaptive ? _abramson(counts, centers, n, kernel, hh)[2] : 1.0
-  f_0 = _kde_h(counts, centers, n, x, kernel, hh)
-  return _local_log(counts, centers, n, x, kernel, degree, _balloon(hh, geometric_mean, f_0, adaptive),
-                    inv(summary.scale), f_0)
+  return _density(summary, x, kernel, degree, h, adaptive, support, start, normalize, binning)
 end
 
 function density(summary::Histogram1D, xs::AbstractVector; kernel = gaussian_kernel,
                  degree::Integer = 0, h = bandwidth(summary; kernel, degree),
                  adaptive::Bool = false, support = nothing, start = nothing,
                  normalize::Bool = false, binning::Symbol = :linear)
-  if normalize
-    Z = _normalization_constant(summary; degree = degree, h = h, adaptive = adaptive,
-                                kernel = kernel, support = support, start = start, binning = binning)
-    fxs = density(summary, xs; degree = degree, h = h, adaptive = adaptive, kernel = kernel,
-                  support = support, start = start, normalize = false, binning = binning)
-    return Z > 0 ? fxs ./ Z : fxs
-  end
-  if start !== nothing
-    _check_start(kernel, degree, adaptive, support)
-    n = _total(summary)
-    iszero(n) && return zeros(Float64, length(xs))
-    hh = float(h)
-    hh > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
-    params = _start_params(summary, start)
-    counts = _host(summary.counts)
-    centers = _bin_locations(summary, counts, binning)
-    return [_parametric_start_eval(counts, centers, n, x, kernel, hh, start, params) for x in xs]
-  end
-  if kernel isa AsymmetricKernel
-    (degree == 0 && !adaptive && support === nothing) ||
-      throw(ArgumentError("the asymmetric kernel is its own degree-0, boundary-free estimator; " *
-                          "`degree`, `adaptive`, and `support` do not apply"))
-    n = _total(summary)
-    iszero(n) && return zeros(Float64, length(xs))
-    bb = float(h)
-    bb > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
-    counts = _host(summary.counts)
-    centers = _bin_locations(summary, counts, binning)
-    return [_kde_h(counts, centers, n, x, kernel, bb) for x in xs]
-  end
+  return _density(summary, xs, kernel, degree, h, adaptive, support, start, normalize, binning)
+end
+
+
+# The estimate at a point or over a vector of points, `normalize` applied by dividing by ∫f̂_X — computed
+# from the unnormalized estimator, not by calling `density` again, which inference cannot follow.
+function _density(summary::Histogram1D, xs, kernel::K, degree, h, adaptive, support, start, normalize,
+                  binning) where {K}
+  f = _density_unnormalized(summary, xs, kernel, degree, h, adaptive, support, start, binning)
+  normalize || return f
+  Z = _normalization_constant(summary, kernel, degree, h, adaptive, support, start, binning)
+  return Z > 0 ? f ./ Z : f
+end
+
+
+# One function per estimator, each preparing its own state: a variable a closure captures is boxed, and its
+# type lost, when it is assigned on more than one path, as it was when the branches shared one body.
+function _density_unnormalized(summary::Histogram1D, xs, kernel::K, degree, h, adaptive, support, start,
+                               binning) where {K}
+  start === nothing ||
+    return _density_start(summary, xs, kernel, degree, h, adaptive, support, start, binning)
+  kernel isa AsymmetricKernel &&
+    return _density_asymmetric(summary, xs, kernel, degree, h, adaptive, support, binning)
+  return _density_symmetric(summary, xs, kernel, degree, h, adaptive, support, binning)
+end
+
+
+# `f` at one point, or over every point of a vector (a `Vector{Float64}`, a range included).
+_eachpoint(f, x::Real) = f(x)
+_eachpoint(f, xs::AbstractVector) = map(f, xs)
+
+function _positive_bandwidth(h)
+  hh = float(h)
+  hh > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
+  return hh
+end
+
+# The Jones boundary renormalization, or none.
+_renormalized(fx, kernel, x, hh, ::Nothing) = fx
+_renormalized(fx, kernel, x, hh, support) = fx / _kernel_mass(kernel, x, hh, support[1], support[2])
+
+
+function _density_start(summary::Histogram1D, xs, kernel::K, degree, h, adaptive, support, start,
+                        binning) where {K}
+  _check_start(kernel, degree, adaptive, support)
+  n = _total(summary)
+  iszero(n) && return _eachpoint(_ -> 0.0, xs)
+  hh = _positive_bandwidth(h)
+  params = _start_params(summary, start)
+  counts = _host(summary.counts)
+  centers = _bin_locations(summary, counts, binning)
+  return _eachpoint(x -> _parametric_start_eval(counts, centers, n, x, kernel, hh, start, params), xs)
+end
+
+
+function _density_asymmetric(summary::Histogram1D, xs, kernel::AsymmetricKernel, degree, h, adaptive,
+                             support, binning)
+  (degree == 0 && !adaptive && support === nothing) ||
+    throw(ArgumentError("the asymmetric kernel is its own degree-0, boundary-free estimator; " *
+                        "`degree`, `adaptive`, and `support` do not apply"))
+  n = _total(summary)
+  iszero(n) && return _eachpoint(_ -> 0.0, xs)
+  b = _positive_bandwidth(h)
+  counts = _host(summary.counts)
+  centers = _bin_locations(summary, counts, binning)
+  return _eachpoint(x -> _kde_h(counts, centers, n, x, kernel, b), xs)   # one degree-0 evaluator, any kernel protocol
+end
+
+
+function _density_symmetric(summary::Histogram1D, xs, kernel::K, degree, h, adaptive, support,
+                            binning) where {K}
   degree ≥ 0 || throw(ArgumentError("degree must be ≥ 0 (got $degree)"))
   (support === nothing || degree == 0) ||
     throw(ArgumentError("`support` (boundary renormalization) applies to the degree-0 KDE; " *
                         "degree ≥ 1 (local-log) is already boundary-adaptive (got degree = $degree)"))
   n = _total(summary)
-  iszero(n) && return zeros(Float64, length(xs))
-  hh = float(h)
-  hh > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
+  iszero(n) && return _eachpoint(_ -> 0.0, xs)
+  hh = _positive_bandwidth(h)
   counts = _host(summary.counts)
   centers = _bin_locations(summary, counts, binning)
-  if degree == 0 && !adaptive
-    fxs = [_kde_h(counts, centers, n, x, kernel, hh) for x in xs]
-    return support === nothing ? fxs : [f / _kernel_mass(kernel, x, hh, support[1], support[2]) for (f, x) in zip(fxs, xs)]
-  elseif degree == 0
-    h_j, _ = _abramson(counts, centers, n, kernel, hh)
-    fxs = [_kde_adaptive(counts, centers, n, x, kernel, h_j) for x in xs]
-    return support === nothing ? fxs : [f / _kernel_mass(kernel, x, hh, support[1], support[2]) for (f, x) in zip(fxs, xs)]
-  end
+  degree == 0 && adaptive && return _density_abramson(counts, centers, n, xs, kernel, hh, support)
+  degree == 0 && return _eachpoint(x -> _renormalized(_kde_h(counts, centers, n, x, kernel, hh), kernel, x, hh, support), xs)
   b = inv(summary.scale)
   geometric_mean = adaptive ? _abramson(counts, centers, n, kernel, hh)[2] : 1.0
-  return [begin
-            f_0 = _kde_h(counts, centers, n, x, kernel, hh)
-            _local_log(counts, centers, n, x, kernel, degree, _balloon(hh, geometric_mean, f_0, adaptive), b, f_0)
-          end for x in xs]
+  return _eachpoint(xs) do x
+    f_0 = _kde_h(counts, centers, n, x, kernel, hh)
+    _local_log(counts, centers, n, x, kernel, degree, _balloon(hh, geometric_mean, f_0, adaptive), b, f_0)
+  end
+end
+
+
+function _density_abramson(counts, centers, n, xs, kernel::K, hh, support) where {K}
+  h_j = _abramson(counts, centers, n, kernel, hh)[1]
+  return _eachpoint(x -> _renormalized(_kde_adaptive(counts, centers, n, x, kernel, h_j), kernel, x, hh, support), xs)
 end
 
 
