@@ -1,4 +1,4 @@
-<!-- gbg:managed begin v2.3.0 — rewritten by `gbg sync`; do not edit -->
+<!-- gbg:managed begin v2.9.0 — rewritten by `gbg sync`; do not edit -->
 # /documentation-review
 
 Documentation is true to the code, correct, consistent and self-contained; the change guard, the checks and a verifier agent check each fix.
@@ -43,7 +43,10 @@ that stopped in the middle has spent its agents for nothing.
    answers include "not a defect". A finding a fix already committed turned out to fix too is
    recorded with `gbg run covered <id> --by <the finding that commit names>`; one fixed by a commit
    made with git alone, outside `gbg docfix commit`, with `gbg run covered <id> --by-commit <sha>`,
-   which has the guard read that commit first and refuses it on any code. EVERY finding of the
+   which has the guard read that commit first and refuses it on any code. One whose text was right
+   before the pass began — carried from an earlier run and fixed since — is recorded with
+   `gbg run covered <id> --already`, and its verifier judges the text as it stands. A finding with a
+   fix committed is never parked: its verifier judges the fix. EVERY finding of the
    pass is committed, covered or parked before `gbg run next`, which refuses otherwise and names
    those left — a run has one fix pass, so a finding left untouched is never worked on. One the
    owner answered "fix it on my ruling" and you could not fix goes on, named, to be judged. `gbg run next` then builds the site, and a red build

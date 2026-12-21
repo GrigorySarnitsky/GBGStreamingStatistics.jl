@@ -1,7 +1,7 @@
-<!-- gbg:managed begin v2.3.0 — rewritten by `gbg sync`; do not edit -->
+<!-- gbg:managed begin v2.9.0 — rewritten by `gbg sync`; do not edit -->
 # LaTeX idiom — `RULE.TEX.*`
 
-What renders, and how mathematics is written so that it renders the same way everywhere. 18 rules, written from the rule values themselves,
+What renders, and how mathematics is written so that it renders the same way everywhere. 19 rules, written from the rule values themselves,
 so a rule reworded here was reworded in the program that checks it.
 
 ### RULE.TEX.BOLDSYMBOL_BRACED
@@ -69,17 +69,17 @@ KaTeX's blackboard font covers A–Z and k alone, so anything else — a digit, 
 Covered by a program.
 
 ### RULE.TEX.MATHBF
-Bold is admitted only for the strings a package lists, plus the identity, which every package is granted.
+Bold is `\boldsymbol`, always admitted; `\mathbf` is admitted only for the strings a package lists, plus the identity, which every package is granted.
 
-Bold means one thing in one package and another in the next; unlisted, it is a reader's guess.
+`\boldsymbol` sets a symbol bold italic, as ISO 80000-2 sets a vector or a tensor, and is the default; `\mathbf` sets it bold upright and does not embolden lowercase Greek. A `\mathbf` the package has not listed is a notation slip, caught by the list.
 
 Covered by a program.
 This package may set `mathbf_allowed`; unset, it is `String[]`.
 
 ### RULE.TEX.NO_HSCROLL
-No horizontal scroll: hand-wrap long signatures and display formulas with aligned/gathered.
+No horizontal scroll on the desktop page: a signature or a display formula wider than the article column is hand-wrapped, the formula with aligned/gathered.
 
-Neither a rendered code block nor display math auto-wraps; inline math reflows and is exempt. Never pack several equations on one line behind `\quad`.
+Neither a rendered code block nor display math auto-wraps; inline math reflows and is exempt. The target is the article column at its full width, which the site's theme gives every window 1200 px wide or wider: 816 px on a page, holding 93 monospace characters, and 788 px inside a docstring, holding 90 [measured in headless Chromium, 2026-12-16]; a narrower window and a phone are out of scope. Several equations on one line, joined by `\quad` or `\qquad` or set in the columns of `aligned`, are a defect only when that line scrolls at this width [ruled 2026-12-16, on GBGHomogeneousTurbulence's request: a reader had chosen its own narrow viewport].
 
 Covered by a reader given rendered.
 
@@ -107,7 +107,7 @@ Covered by a program.
 ### RULE.TEX.RENDERED_MATH
 Mathematics is written in a double-backtick span: never between dollar signs, and never inside a code span.
 
-Dollars render as literal text and a code span renders as monospace; neither comes out as mathematics.
+One spelling of mathematics in every file, the owner's ruling of 2026-10-28: in a docstring a dollar sign interpolates, so mathematics there is written in double backticks, and a page writes it the same way although its dollars would render, so a formula reads, searches and moves between files unchanged. A code span renders as monospace, not as mathematics.
 
 Covered by a program.
 
@@ -119,9 +119,9 @@ A span that renders as its own source is a formula the reader never sees, and th
 Covered by a program.
 
 ### RULE.TEX.SPACING
-Spacing inside a formula is the renderer's: no thin space except before a differential, no medium or thick space, no negative thin space before a sized delimiter, and none of them doubled.
+Spacing inside a formula is the renderer's, but for the thin spaces typesetting sets: no thin space except before a differential, before a unit or between units, and between the digit groups of a number; no medium or thick space, no negative thin space before a sized delimiter, and none of them doubled.
 
-Hand spacing is tuned to one renderer at one font size and is wrong in every other setting.
+Hand spacing is tuned to one renderer at one font size and is wrong in every other setting. The thin spaces excepted are typesetting's own, not tuning: a differential is set off from its integrand, and the SI Brochure (BIPM, 9th edition, 2019) separates a number from its unit by a space, the unit symbols of a product by a space or a half-high dot, and the digits of a long number into groups of three by a thin space. The rule excepted the differential alone until the owner's ruling of 2026-12-20, and so asked a package to print 287.05J/kgK.
 
 Covered by a program.
 
@@ -131,5 +131,12 @@ Inside a Julia docstring every LaTeX backslash is doubled; a single-backslash es
 Julia consumes the escape when it reads the string, so the formula never reaches the documentation build at all.
 
 Covered by a program.
+
+### RULE.TEX.UPRIGHT_LABEL
+A subscript or superscript that stands for a quantity, a variable or a running index is italic; one that stands for a word, a name or a label is upright: `\kappa_{\mathrm{p}}` for the peak wavenumber, `C_{\mathrm{K}}` for the Kolmogorov constant, `u^{\mathrm{ref}}` for a reference velocity, but `u_i` for a component and `C_p` at constant pressure. Which it is depends on what the letter means where it stands, so one letter may be an italic index in one formula and an upright label in another: `u_i` for a component, `L_{\mathrm{i}}` for ice.
+
+ISO 80000-1, which replaced ISO 31-0, prints a subscript that represents a physical quantity or a mathematical variable, such as a running number, in italic, and every other subscript upright; a superscript follows the same rule. IEC 60050, the IUPAC Green Book and NIST SP 811 (§10.2.1) agree. An italic label misreads: `\kappa_p` reads as κ at an index p, not as the peak wavenumber. `RULE.TEX.IMAGINARY` applies the same principle to the imaginary unit and the differential. A reader decides it, because a letter's meaning is not in the TeX; it is read where the symbol is defined. Asked by GBGHomogeneousTurbulence [ruled 2026-11-06].
+
+Covered by a reader given other documents, because this needs meaning.
 
 <!-- gbg:managed end -->

@@ -1,4 +1,4 @@
-<!-- gbg:managed begin v2.3.0 — rewritten by `gbg sync`; do not edit -->
+<!-- gbg:managed begin v2.9.0 — rewritten by `gbg sync`; do not edit -->
 # The rulebook
 
 One text for every package that pins GBGCodingTools, at the version this package pins. Every rule has
@@ -18,7 +18,7 @@ adds for itself is a `PatternRule` in the same file, and is nobody else's.
 The files:
 
 - `docs-rubric.md` — What a docstring and an API page contain, in what order and in what shape. (51 rules)
-- `latex-idiom.md` — What renders, and how mathematics is written so that it renders the same way everywhere. (18 rules)
+- `latex-idiom.md` — What renders, and how mathematics is written so that it renders the same way everywhere. (19 rules)
 - `citations.md` — Author–year in the prose, the full reference where the reader can reach it, a DOI on every title. (6 rules)
 - `testing-protocol.md` — What a test is for, where its oracle comes from, and when a thing is done. (12 rules)
 - `instruments.md` — What a session runs or sends unasked, and how it reads what a scan prints. (3 rules)
