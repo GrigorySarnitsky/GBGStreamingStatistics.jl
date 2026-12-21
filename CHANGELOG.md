@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2 — 2026-12-21
+
+The `Histogram1D` and `Histogram2D` constructors, the short form and the array-family form, now return a
+summary whose type the compiler infers, with or without `accumulator_type` and `count_type`, so the
+readouts of a summary built in the caller's code are inferred too; their signatures, defaults and values
+are unchanged. The inference test now covers every exported constructor.
+
 ## 0.1.1 — 2026-12-21
 
 `density`, `density_standard_error` and `density_with_standard_error` now return a type the compiler
