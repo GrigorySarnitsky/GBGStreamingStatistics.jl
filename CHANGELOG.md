@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1 — 2026-12-21
+
+`density`, `density_standard_error` and `density_with_standard_error` now return a type the compiler
+infers, in every form and option, so code that uses their result is compiled rather than dispatched at
+run time; their values are unchanged. A new test checks the inference of every exported readout. The
+README describes the package as released: it no longer lists the archived Kramers–Moyal estimators,
+and it names the expectations, pushforward densities, standard errors and bandwidth selectors.
+
 ## 0.1.0 — 2026-10-22
 
 The first release. A stream of samples is folded, once and never stored, into a fixed-size, mergeable

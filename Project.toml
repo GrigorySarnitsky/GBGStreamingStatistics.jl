@@ -1,6 +1,6 @@
 name = "GBGStreamingStatistics"
 uuid = "f7630e6d-3fe9-47a8-b85f-33b009215466"
-version = "0.1.0"
+version = "0.1.1"
 authors = ["Grigory Sarnitsky <grigory@sarnitsky.se>"]
 
 [deps]
