@@ -130,9 +130,22 @@ function _check_same_backend(summary, batch, op)
 end
 
 
-function Histogram1D(array_family::Type{<:AbstractArray}, lower::Real, upper::Real, nbins::Integer;
-                     order::Integer = 4, accumulator_type::Type{<:AbstractFloat} = Float64,
-                     count_type::Type{<:Real} = UInt64)
+# The public constructors are keyword wrappers, inlined, over one positional method each. A keyword
+# argument travels in a named tuple, where a type is held as a plain `DataType`, so `count_type` /
+# `accumulator_type` forwarded by keyword would leave the arrays' element types — and the summary's type —
+# uninferred in the caller; passed positionally to a bound `::Type{N}`, a caller's literal reaches them.
+@inline Histogram1D(array_family::Type{<:AbstractArray}, lower::Real, upper::Real, nbins::Integer;
+                    order::Integer = 4, accumulator_type::Type{<:AbstractFloat} = Float64,
+                    count_type::Type{<:Real} = UInt64) =
+  _histogram1d(array_family, lower, upper, nbins, order, accumulator_type, count_type)
+
+@inline Histogram1D(lower::Real, upper::Real, nbins::Integer;
+                    order::Integer = 4, accumulator_type::Type{<:AbstractFloat} = Float64,
+                    count_type::Type{<:Real} = UInt64) =
+  _histogram1d(Array, lower, upper, nbins, order, accumulator_type, count_type)
+
+function _histogram1d(array_family::Type{<:AbstractArray}, lower::Real, upper::Real, nbins::Integer,
+                      order::Integer, accumulator_type::Type{A}, count_type::Type{N}) where {A<:AbstractFloat, N<:Real}
   _check_array_family(array_family)
   upper > lower || throw(ArgumentError("Histogram1D requires upper > lower (got lower = $lower, upper = $upper)"))
   nbins ≥ 1 || throw(ArgumentError("Histogram1D requires nbins ≥ 1 (got $nbins)"))
@@ -143,11 +156,6 @@ function Histogram1D(array_family::Type{<:AbstractArray}, lower::Real, upper::Re
   powersums = _zeroed(array_family, accumulator_type, (order, nbins))
   return Histogram1D(lowerT, upperT, scale, counts, powersums)
 end
-
-Histogram1D(lower::Real, upper::Real, nbins::Integer;
-            order::Integer = 4, accumulator_type::Type{<:AbstractFloat} = Float64,
-            count_type::Type{<:Real} = UInt64) =
-  Histogram1D(Array, lower, upper, nbins; order, accumulator_type, count_type)
 
 
 _nbins(summary::Histogram1D) = length(summary.counts)
@@ -337,10 +345,21 @@ struct Histogram2D{T<:AbstractFloat,C<:AbstractVector,M<:AbstractMatrix} <: Abst
 end
 
 
-function Histogram2D(array_family::Type{<:AbstractArray}, lower_x::Real, upper_x::Real, n_x::Integer,
-                     lower_y::Real, upper_y::Real, n_y::Integer;
-                     lag::Integer = 0, accumulator_type::Type{<:AbstractFloat} = Float64,
-                     count_type::Type{<:Real} = UInt64)
+# Keyword wrappers over one positional method, as for `Histogram1D`, so the type options stay inferred.
+@inline Histogram2D(array_family::Type{<:AbstractArray}, lower_x::Real, upper_x::Real, n_x::Integer,
+                    lower_y::Real, upper_y::Real, n_y::Integer;
+                    lag::Integer = 0, accumulator_type::Type{<:AbstractFloat} = Float64,
+                    count_type::Type{<:Real} = UInt64) =
+  _histogram2d(array_family, lower_x, upper_x, n_x, lower_y, upper_y, n_y, lag, accumulator_type, count_type)
+
+@inline Histogram2D(lower_x::Real, upper_x::Real, n_x::Integer, lower_y::Real, upper_y::Real, n_y::Integer;
+                    lag::Integer = 0, accumulator_type::Type{<:AbstractFloat} = Float64,
+                    count_type::Type{<:Real} = UInt64) =
+  _histogram2d(Array, lower_x, upper_x, n_x, lower_y, upper_y, n_y, lag, accumulator_type, count_type)
+
+function _histogram2d(array_family::Type{<:AbstractArray}, lower_x::Real, upper_x::Real, n_x::Integer,
+                      lower_y::Real, upper_y::Real, n_y::Integer, lag::Integer,
+                      accumulator_type::Type{A}, count_type::Type{N}) where {A<:AbstractFloat, N<:Real}
   _check_array_family(array_family)
   (upper_x > lower_x && upper_y > lower_y) ||
     throw(ArgumentError("Histogram2D requires upper_x > lower_x and upper_y > lower_y"))
@@ -353,11 +372,6 @@ function Histogram2D(array_family::Type{<:AbstractArray}, lower_x::Real, upper_x
   powersums = _zeroed(array_family, accumulator_type, (5, n_x * n_y))
   return Histogram2D(xlowerT, xupperT, scale_x, ylowerT, yupperT, scale_y, Int(n_x), Int(n_y), Int(lag), counts, powersums)
 end
-
-Histogram2D(lower_x::Real, upper_x::Real, n_x::Integer, lower_y::Real, upper_y::Real, n_y::Integer;
-            lag::Integer = 0, accumulator_type::Type{<:AbstractFloat} = Float64,
-            count_type::Type{<:Real} = UInt64) =
-  Histogram2D(Array, lower_x, upper_x, n_x, lower_y, upper_y, n_y; lag, accumulator_type, count_type)
 
 
 _ncells(summary::Histogram2D) = length(summary.counts)

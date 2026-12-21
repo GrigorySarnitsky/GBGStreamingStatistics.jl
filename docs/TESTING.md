@@ -66,9 +66,9 @@ analytic round-trips: estimators are checked against distributions with closed f
   assert via `@allocated` that `observe!` / `observe_pairs!` / `merge!` allocate only a bounded amount
   on a preallocated summary — the KernelAbstractions launch, never an ``O(n)`` or ``O(\text{bins})``
   temporary — the GPU-hot-loop contract of invariant 4.
-- **Type inference.** `test/inference.jl` asserts with `@inferred` that every exported readout returns a
-  type inferred from its arguments' types, `density` in each of its branches, so a caller compiles what
-  follows instead of dispatching on `Any`.
+- **Type inference.** `test/inference.jl` asserts with `@inferred` that every exported readout and
+  constructor returns a type inferred from its arguments' types, `density` in every branch, so a caller
+  compiles what follows rather than dispatching on `Any`.
 - **GPU-vs-CPU parity.** The gated suite (`test/gpu/`, run on a machine with a device) exercises
   `observe!` / `merge!` / `observe_pairs!` on device arrays under `allowscalar(false)` and compares against
   the CPU result — counts exactly, power-sums to round-off, including heavy atomic contention. Its

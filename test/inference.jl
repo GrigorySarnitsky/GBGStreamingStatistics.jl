@@ -85,3 +85,30 @@ using Random
     @test (@inferred bandwidth(joint, xs)) !== nothing
   end
 end
+
+# The constructors too: a summary whose storage types are not inferred makes every readout of it infer
+# `Any` in the caller, however well the readout itself infers (GBGCloudPhysics, 2026-12-21). `@inferred`
+# infers from the arguments' types, so a type option is written as a literal inside a closure, as a caller
+# writes it; the range is the closure's argument, so a literal range cannot carry the inference instead.
+@testset "constructors are type-inferred" begin
+  @test (@inferred Histogram1D(-1.0, 1.0, 64)) !== nothing
+  @test (@inferred Histogram1D(Array, -1.0, 1.0, 64)) !== nothing
+  @test (@inferred Histogram1D(-1.0f0, 1.0f0, 64; order = 2)) !== nothing
+  @test (@inferred Histogram1D(Array, -1.0f0, 1.0f0, 64; order = 2)) !== nothing
+  @test (@inferred ((a, b) -> Histogram1D(a, b, 64; accumulator_type = Float32))(-1.0, 1.0)) !== nothing
+  @test (@inferred ((a, b) -> Histogram1D(Array, a, b, 64; accumulator_type = Float32))(-1.0, 1.0)) !== nothing
+  @test (@inferred ((a, b) -> Histogram1D(a, b, 64; count_type = Float64))(-1.0, 1.0)) !== nothing
+  @test (@inferred ((a, b) -> Histogram1D(Array, a, b, 64; count_type = Float64))(-1.0, 1.0)) !== nothing
+  @test (@inferred ((a, b) -> Histogram1D(a, b, 64; order = 3, accumulator_type = Float32, count_type = Float64))(-1.0, 1.0)) !== nothing
+  @test (@inferred ((a, b) -> Histogram1D(Array, a, b, 64; order = 3, accumulator_type = Float32, count_type = Float64))(-1.0, 1.0)) !== nothing
+  @test (@inferred Histogram2D(-1.0, 1.0, 16, -1.0, 1.0, 16)) !== nothing
+  @test (@inferred Histogram2D(Array, -1.0, 1.0, 16, -1.0, 1.0, 16)) !== nothing
+  @test (@inferred Histogram2D(-1.0f0, 1.0f0, 16, -1.0f0, 1.0f0, 16; lag = 3)) !== nothing
+  @test (@inferred Histogram2D(Array, -1.0f0, 1.0f0, 16, -1.0f0, 1.0f0, 16; lag = 3)) !== nothing
+  @test (@inferred ((a, b) -> Histogram2D(a, b, 16, a, b, 16; accumulator_type = Float32))(-1.0, 1.0)) !== nothing
+  @test (@inferred ((a, b) -> Histogram2D(Array, a, b, 16, a, b, 16; accumulator_type = Float32))(-1.0, 1.0)) !== nothing
+  @test (@inferred ((a, b) -> Histogram2D(a, b, 16, a, b, 16; count_type = Float64))(-1.0, 1.0)) !== nothing
+  @test (@inferred ((a, b) -> Histogram2D(Array, a, b, 16, a, b, 16; count_type = Float64))(-1.0, 1.0)) !== nothing
+  @test (@inferred ((a, b) -> Histogram2D(a, b, 16, a, b, 16; lag = 1, accumulator_type = Float32, count_type = Float64))(-1.0, 1.0)) !== nothing
+  @test (@inferred ((a, b) -> Histogram2D(Array, a, b, 16, a, b, 16; lag = 1, accumulator_type = Float32, count_type = Float64))(-1.0, 1.0)) !== nothing
+end
