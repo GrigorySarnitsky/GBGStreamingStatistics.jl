@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0 — 2026-12-27
+
+`observe!` takes a `weight` on a `Histogram1D` built with `count_type = Float64`, for averages over uneven
+steps, and the new `effective_sample_size` returns the number of equally weighted samples the weighted
+ones are worth. The automatic bandwidths, the corrected `var` and `std` and the standard errors now read
+that number and the per-bin squared weights, where they read the total count before.
+
+Breaking, for a Float-count `Histogram1D`: it has a new field, `squared_weights`; after `scale!` or a
+weighted `merge!` its default bandwidth, standard errors and corrected variance differ from 0.1.2, which
+took the total weight for the sample size; and a file written by 0.1 reads its squared weights as unknown,
+so those same readouts are `NaN` and `bandwidth` throws, while the mean and a density at a given bandwidth
+are unaffected. An integer-count summary now refuses to `merge!` a Float-count one. Results of
+integer-count summaries are unchanged. `Histogram2D` does not yet track squared weights.
+
+Fixed: `bandwidth` with `rule = :sj` or `:plugin` works on a GPU summary, and a total below 2 gives the
+intended error. The standard errors' docstrings state that they assume independent samples, and `observe!`
+says what to do for correlated ones.
+
 ## 0.1.2 — 2026-12-21
 
 The `Histogram1D` and `Histogram2D` constructors, the short form and the array-family form, now return a
