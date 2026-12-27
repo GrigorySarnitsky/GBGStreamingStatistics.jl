@@ -189,8 +189,8 @@ Ornstein–Uhlenbeck process this is Gaussian in closed form.
 **Estimator.** The [`conditional_density`](@ref GBGStreamingStatistics.ConditionalDensity.conditional_density)
 double-kernel estimator applied to a joint histogram fed the pairs ``\\bigl(X(t), Y(t+\\tau)\\bigr)`` at one
 fixed lag ``\\tau`` (binned by
-[`observe_pairs!`](@ref GBGStreamingStatistics.Histograms.observe_pairs!); the summary does not record
-the lag); the computation is identical — the name marks the two-time reading. A vector `y` returns the
+[`observe_pairs!`](@ref GBGStreamingStatistics.Histograms.observe_pairs!); the
+summary's `lag` is a label); the computation is identical — the name marks the two-time reading. A vector `y` returns the
 transition-density curve at the fixed present state `x`.
 
 # Arguments
