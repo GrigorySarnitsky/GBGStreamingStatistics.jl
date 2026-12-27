@@ -60,6 +60,25 @@ function run_gpu_suite(::Type{T}) where {T<:AbstractFloat}
     merge!(hh, gh; weight = 0.3); merge!(hd, gd; weight = 0.3)
     @test isapprox(Array(hd.counts), hh.counts; rtol = rtol)
     @test isapprox(Array(hd.powersums), hh.powersums; rtol = rtol)
+    @test isapprox(Array(hd.squared_weights), hh.squared_weights; rtol = rtol)
+  end
+
+  @testset "weighted observe! parity and the weighted readouts ($T)" begin
+    a = abs.(randn(T, 100_000)); b = abs.(randn(T, 100_000)) .+ T(0.5)
+    hh = Histogram1D(-6.0, 6.0, 500; count_type = Float64); observe!(hh, a; weight = 0.3); observe!(hh, b; weight = 1.7)
+    hd = Histogram1D(DEVICE_FAMILY, -6.0, 6.0, 500; count_type = Float64)
+    observe!(hd, to_device(a); weight = 0.3); observe!(hd, to_device(b); weight = 1.7)
+    @test hd.squared_weights isa DEVICE_FAMILY
+    @test isapprox(Array(hd.counts), hh.counts; rtol = rtol)
+    @test isapprox(Array(hd.powersums), hh.powersums; rtol = rtol)
+    @test isapprox(Array(hd.squared_weights), hh.squared_weights; rtol = rtol)
+    @test effective_sample_size(hd) ≈ effective_sample_size(hh)
+    for rule in (:normal, :sj, :isj, :aic)
+      @test bandwidth(hd; rule) ≈ bandwidth(hh; rule)  rtol = 1e-6
+    end
+    @test bandwidth(hd; rule = :plugin, kernel = gamma_kernel) ≈ bandwidth(hh; rule = :plugin, kernel = gamma_kernel)
+    @test density_standard_error(hd, [0.2, 1.0]; h = 0.3) ≈ density_standard_error(hh, [0.2, 1.0]; h = 0.3)
+    @test expectation_standard_error(hd, cos) ≈ expectation_standard_error(hh, cos)
   end
 
   @testset "heavy-contention scatter ($T)" begin
@@ -137,6 +156,9 @@ end
     field = to_device(randn(Float32, 16, 16, 8))
     h = Histogram1D(DEVICE_FAMILY, -1.25, 1.25, 250)
     io = IOBuffer(); DEVICE_CODE_LLVM(io, () -> observe!(h, field))
+    @test !occursin("signal_exception", String(take!(io)))
+    w = Histogram1D(DEVICE_FAMILY, -1.25, 1.25, 250; count_type = Float64)
+    io = IOBuffer(); DEVICE_CODE_LLVM(io, () -> observe!(w, field; weight = 0.3))
     @test !occursin("signal_exception", String(take!(io)))
     j = Histogram2D(DEVICE_FAMILY, -3.0, 3.0, 20, -3.0, 3.0, 20)
     io = IOBuffer(); DEVICE_CODE_LLVM(io, () -> observe_pairs!(j, vec(field), vec(field)))

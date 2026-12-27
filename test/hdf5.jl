@@ -42,6 +42,7 @@ using Random
         @test eltype(rc.counts) == Float64          # the cone variant's count eltype is preserved
         @test rc.counts == hc.counts
         @test rc.powersums == hc.powersums
+        @test rc.squared_weights == hc.squared_weights && r1.squared_weights === nothing
         @test size(rc.powersums, 1) == 3            # order preserved
 
         @test r2 isa Histogram2D
@@ -76,10 +77,28 @@ using Random
       h5open(path, "r") do f
         group = f["stats/marg"]
         @test attrs(group)["type"] == "GBGStreamingStatistics.Histogram1D"
-        @test attrs(group)["version"] == 1
+        @test attrs(group)["version"] == 2
         @test attrs(group)["lower"] == -8.0
         @test Set(keys(group)) == Set(["counts", "powersums"])
+        @test Set(keys(f["stats/cone"])) == Set(["counts", "powersums", "squared_weights"])
+        @test attrs(f["joint"])["version"] == 1
       end
+    end
+
+    @testset "a Float-count file without squared weights reads them as unknown" begin
+      p = joinpath(dir, "version1.h5")
+      h5open(p, "w") do f
+        write_histogram(f, "old", hc); delete_object(f["old"], "squared_weights"); attrs(f["old"])["version"] = 1
+        write_histogram(f, "integer", h1); attrs(f["integer"])["version"] = 1
+      end
+      old, integer = h5open(p, "r") do f; read_histogram(f, "old"), read_histogram(f, "integer"); end
+      @test old.counts == hc.counts && mean(old) == mean(hc)
+      @test density(old, 0.3; h = 0.4) == density(hc, 0.3; h = 0.4)
+      @test isnan(effective_sample_size(old)) && isnan(var(old))
+      @test isnan(density_standard_error(old, 0.3; h = 0.4)) && isnan(expectation_standard_error(old, cos))
+      @test_throws ArgumentError bandwidth(old)
+      @test isnan(effective_sample_size(merge!(deepcopy(hc), old)))          # unknown stays unknown
+      @test bandwidth(integer) == bandwidth(h1)                                # integer counts lose nothing
     end
 
     @testset "error paths" begin

@@ -13,7 +13,7 @@ import Statistics: mean, var, std
 
 using LinearAlgebra: inv, mul!
 
-using ..Histograms: Histogram1D, _bincenter, _order, _total, _host
+using ..Histograms: Histogram1D, _bincenter, _order, _host, effective_sample_size
 using ..Kernels: gaussian_kernel
 
 
@@ -48,6 +48,33 @@ function _quadrature(summary::Histogram1D, coeffs!)
     end
   end
   return iszero(n) ? NaN : acc / n
+end
+
+
+# The same quadrature with every sample weighted by its squared weight, normalized by their sum — what a
+# standard error averages (Owen 2013, eq. 9.9). The power-sums carry the weights to the first power, so a
+# sample's λ_i² is read as λ_i times its bin's mean weight Q_j/n_j (Q_j the bin's squared weights): exact when
+# the weights are equal within a bin, and otherwise off only by their variation across one bin width.
+function _squared_weight_quadrature(summary::Histogram1D, coeffs!)
+  order = _order(summary)
+  counts = _host(summary.counts)
+  S = _host(summary.powersums)
+  Q = _host(summary.squared_weights)
+  a = zeros(Float64, order + 1)
+  total = 0.0
+  acc = 0.0
+  @inbounds for j in eachindex(counts)
+    n_j = counts[j]
+    iszero(n_j) && continue
+    total += Q[j]
+    coeffs!(a, _bincenter(summary, j))
+    bin = a[1] * n_j
+    for p in 1:order
+      bin += a[p + 1] * S[p, j]
+    end
+    acc += bin * Q[j] / n_j
+  end
+  return iszero(total) ? NaN : acc / total
 end
 
 
@@ -113,9 +140,9 @@ mean(summary::Histogram1D) = _sample_mean(summary)
 
 **Estimator.** The estimator is the recovered variance, ``\\bar X`` the recovered mean: with `corrected = false` it is the order-2 central
 moment ``\\hat\\sigma_X^2 = \\hat\\mu_2 = \\frac{1}{n} \\sum_i (X_i - \\bar X)^2``, the ``\\hat\\sigma_X`` that
-[`bandwidth`](@ref GBGStreamingStatistics.Bandwidth.bandwidth) uses; with the default `corrected = true`, matching
-`Statistics.var`, it is the unbiased ``n\\hat\\sigma_X^2/(n-1)`` (`NaN` for ``n \\le 1``). Exact by the shift
-formula, it extends `Statistics.var`.
+[`bandwidth`](@ref GBGStreamingStatistics.Bandwidth.bandwidth) uses; with the default `corrected = true`
+it is the unbiased ``n\\hat\\sigma_X^2/(n-1)`` (`NaN` for ``n \\le 1``) (weighted samples: their
+[`effective_sample_size`](@ref GBGStreamingStatistics.Histograms.effective_sample_size)). It extends `Statistics.var`.
 
 # Arguments
 
@@ -125,8 +152,8 @@ formula, it extends `Statistics.var`.
 function var(summary::Histogram1D; corrected::Bool = true)
   m2 = _sample_variance(summary)
   corrected || return m2
-  n = _total(summary)
-  return n > 1 ? m2 * n / (n - 1) : oftype(m2, NaN)
+  n = effective_sample_size(summary)
+  return n > 1 + 1e-8 ? m2 * n / (n - 1) : oftype(m2, NaN)   # a single weighted sample gives 1 only to round-off
 end
 
 
@@ -212,14 +239,17 @@ julia> expectation(summary, identity) ≈ mean(summary)
 true
 ```
 """
-function expectation(summary::Histogram1D, g)
+expectation(summary::Histogram1D, g) = _quadrature(summary, _interpolant_coeffs(summary, g))
+
+# The per-bin coefficients of g's degree-`order` interpolant, as the `coeffs!` of the quadratures.
+function _interpolant_coeffs(summary::Histogram1D, g::G) where {G}
   order = _order(summary)
   halfwidth = 0.5 / summary.scale                             # Δ/2 = 0.5 (upper − lower) / nbins
   nodes, vandermonde_inv = _interp_matrix(order)
   gsamples = Vector{Float64}(undef, order + 1)                    # reused g-sample buffer
   scaled = Vector{Float64}(undef, order + 1)                      # reused coefficient buffer (in s)
   invpow = [halfwidth^(-p) for p in 0:order]                      # halfwidth^{-p}: converts s-coeffs → (x − c_j)-coeffs
-  coeffs! = function (a, c_j)
+  return function (a, c_j)
     @inbounds for m in 1:order + 1
       gsamples[m] = g(c_j + nodes[m] * halfwidth)
     end
@@ -229,7 +259,23 @@ function expectation(summary::Histogram1D, g)
     end
     return a
   end
-  return _quadrature(summary, coeffs!)
+end
+
+
+# The standard error of 𝔼̂[g] = `eg`: √(Σ λ_i²(g(X_i) − 𝔼̂[g])²)/Σ λ_i (Owen 2013, eq. 9.9), the square expanded
+# so that both forms are quadratures of g and g². With integer counts every λ_i is 1 and it is
+# √((𝔼̂[g²] − 𝔼̂[g]²)/n).
+function _expectation_se(summary::Histogram1D, g::G, eg) where {G}
+  n = effective_sample_size(summary)
+  iszero(n) && return NaN
+  square = x -> g(x)^2
+  variance = if summary.squared_weights === nothing
+    expectation(summary, square) - eg^2
+  else
+    _squared_weight_quadrature(summary, _interpolant_coeffs(summary, square)) -
+      2 * eg * _squared_weight_quadrature(summary, _interpolant_coeffs(summary, g)) + eg^2
+  end
+  return sqrt(max(variance, zero(variance)) / n)
 end
 
 
@@ -242,19 +288,18 @@ end
 
 **Estimator.** The estimator is ``\\sqrt{(\\widehat{\\mathbb{E}}[g^2] - \\widehat{\\mathbb{E}}[g]^2)/n}``, where both
 moments come from the same power-sum quadrature (``\\mathbb{E}[g^2]`` is `expectation` with the smooth integrand
-``g^2``) and ``n`` is the sample count. This is the plug-in sampling error of the empirical mean of ``g(X)``; it does not include the
+``g^2``) and ``n`` is the sample count. For weighted samples it is the root of
+``\\sum_i \\lambda_i^2 (g(X_i) - \\widehat{\\mathbb{E}}[g])^2/(\\sum_i \\lambda_i)^2`` (Owen 2013), with ``\\lambda_i^2`` averaged within
+each bin. The samples are taken to be independent; for correlated ones, see
+[`observe!`](@ref GBGStreamingStatistics.Accumulators.observe!). This is the plug-in sampling error of the empirical mean of ``g(X)``; it does not include the
 ``O(\\Delta^{ \\texttt{order}+1})`` quadrature bias, which is separate. An empty summary gives `NaN`.
 
 Arguments: as for [`expectation`](@ref GBGStreamingStatistics.Expectations.expectation).
 
+Reference: A. B. Owen (2013), [*Monte Carlo Theory, Methods and Examples*](https://artowen.su.domains/mc/) (no DOI), ch. 9.
 """
 function expectation_standard_error(summary::Histogram1D, g)
-  n = _total(summary)
-  n > 0 || return NaN
-  eg = expectation(summary, g)
-  eg2 = expectation(summary, x -> g(x)^2)
-  variance = eg2 - eg^2
-  return sqrt(max(variance, zero(variance)) / n)
+  return _expectation_se(summary, g, expectation(summary, g))
 end
 
 
@@ -283,12 +328,8 @@ julia> (r.value isa Float64, r.standard_error > 0)
 ```
 """
 function expectation_with_standard_error(summary::Histogram1D, g)
-  n = _total(summary)
   eg = expectation(summary, g)
-  n > 0 || return (value = eg, standard_error = NaN)
-  eg2 = expectation(summary, x -> g(x)^2)
-  variance = eg2 - eg^2
-  return (value = eg, standard_error = sqrt(max(variance, zero(variance)) / n))
+  return (value = eg, standard_error = _expectation_se(summary, g, eg))
 end
 
 
@@ -350,10 +391,10 @@ end
 ``\\operatorname{Var}\\hat f_{g(X)}(z) \\approx R(K) f_{g(X)}(z)/(nh) - f_{g(X)}(z)^2/n`` (``R(K) = \\int K^2``).
 
 **Estimator.** Because ``\\hat f_{g(X)}(z) = \\widehat{\\mathbb{E}}[K_h(g(X) - z)]`` is a sample mean of the
-composed kernel, its standard error is exactly the
+composed kernel, its standard error, for independent samples, is the
 [`expectation_standard_error`](@ref GBGStreamingStatistics.Expectations.expectation_standard_error) of that
-integrand — ``\\sqrt{(\\widehat{\\mathbb{E}}[K_h(g(X)-z)^2] - \\hat f_{g(X)}(z)^2)/n}``, which reduces to the
-two-term form above. A vector `z` returns a vector of standard errors.
+integrand — ``\\sqrt{(\\widehat{\\mathbb{E}}[K_h(g(X)-z)^2] - \\hat f_{g(X)}(z)^2)/n}``, reducing to the
+two-term form. A vector `z` returns a vector of standard errors.
 
 Arguments: as for [`pushforward_density`](@ref GBGStreamingStatistics.Expectations.pushforward_density).
 

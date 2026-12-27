@@ -32,6 +32,9 @@ include("public_surface.jl")
   f = Histogram1D(-8.0, 8.0, 1000; order = 6, count_type = Float64); observe!(f, batch)
   @alloc_below 1 scale!(c, 0.9)
   @alloc_below 1 merge!(c, f; weight = 0.5)
+  # weighted accumulation: the same bounded launch, and the same exact zero for one sample
+  @alloc_below 4096 observe!(c, batch; weight = 0.3)
+  @alloc_below 1 observe!(c, 0.4; weight = 0.3)
 
   # the Histogram2D hot path: the same bounded-launch contract for the pair scatter, zero for merge!
   xb = randn(10_000); yb = randn(10_000)
@@ -60,6 +63,8 @@ end
   @alloc_below budget_1d density(summary, xs; h = 0.3)
   @alloc_below budget_1d density(summary, xs; h = 0.3, degree = 1)
   @alloc_below budget_1d density_standard_error(summary, xs; h = 0.3)
+  weighted = Histogram1D(-8.0, 8.0, 1000; count_type = Float64); observe!(weighted, randn(10_000); weight = 0.3)
+  @alloc_below budget_1d density_standard_error(weighted, xs; h = 0.3)
   @alloc_below budget_2d conditional_mean(joint, xs; h = 0.4)
   @alloc_below budget_2d conditional_density(joint, 0.3, xs; h_x = 0.4, h_y = 0.3)
   @alloc_below budget_2d conditional_expectation_standard_error(joint, cos, xs; h = 0.4)

@@ -264,11 +264,11 @@ Here ``f_X`` is the marginal density of ``X``; the bracket is the variance of on
 from the conditional density
 ``\\hat f_{Y\\mid X}(y\\mid x)``, the bandwidths ``h_x`` (`h_x`) and ``h_y`` (`h_y`), the kernel
 roughnesses ``R(K_x)``, ``R(K_y)``, and the ``x``-window denominator
-``D = \\sum_j N_j K_{h_x}(c^x_j - x) = n \\hat f_X(x)``, the sum `conditional_density`
-normalizes by. It is the two-dimensional analog of
+``D = \\sum_j N_j K_{h_x}(c^x_j - x) = n \\hat f_X(x)``. It is the two-dimensional analog of
 [`density_standard_error`](@ref GBGStreamingStatistics.MarginalDensity.density_standard_error), with the ``x``-window effective sample size ``n h_x \\hat f_X(x)`` in place of the sample size ``n``; the 95% band
 ``\\hat f_{Y\\mid X}(y\\mid x) \\pm 1.96 \\operatorname{SE}`` covers ``f_{Y\\mid X}`` where the ``O(h^2)`` bias, in
-either bandwidth, is small. It takes symmetric kernels only (no asymmetric-`kernel_y` variance yet) and is `NaN` where no data is local to ``x``.
+either bandwidth, is small. The pairs are assumed independent.
+It takes symmetric kernels only (no asymmetric-`kernel_y` variance yet) and is `NaN` where no data is local to ``x``.
 
 Arguments: as for [`conditional_density`](@ref
 GBGStreamingStatistics.ConditionalDensity.conditional_density), without `normalize` (the band is for the

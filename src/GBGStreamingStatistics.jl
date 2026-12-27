@@ -77,6 +77,7 @@ using .Histograms:
   Histogram1D,
   Histogram2D,
   observe_pairs!,
+  effective_sample_size,
   write_histogram,
   read_histogram
 
@@ -143,6 +144,7 @@ export AbstractAccumulator,
        observe_pairs!,
        merge!,
        scale!,
+       effective_sample_size,
        mean,
        var,
        std,

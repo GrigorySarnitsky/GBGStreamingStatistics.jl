@@ -12,6 +12,9 @@ index ``k`` of the shift formula that re-centers power-sums, a measurable set ``
 | ``X``, ``Y`` | the variate (conditioning variable of paired samples) and the response |
 | ``X_i``, ``Y_i`` | the ``i``-th sample, or the ``i``-th pair ``(X_i, Y_i)``; ``i`` indexes samples only |
 | ``n`` | the sample count |
+| ``\lambda_i`` | the weight of the ``i``-th sample, 1 unless given |
+| ``n_{\mathrm{eff}}`` | the effective sample size of weighted samples, ``(\sum_i \lambda_i)^2/\sum_i \lambda_i^2`` |
+| ``t_{\mathrm{obs}}``, ``\tau_{\mathrm{int}}`` | the duration of an observed process, and the integral of an autocorrelation over positive lags |
 | ``x``, ``y``, ``z`` | the query point, the response point, and a transformed variable's point |
 | ``Z`` | a smoothly transformed variable, ``Z = g(X)`` or ``Z = g(Y)`` |
 | ``t``, ``\tau`` | the time and lag of a two-time pair ``\bigl(X(t), Y(t+\tau)\bigr)`` |
@@ -26,7 +29,7 @@ Axis names are lower-case: an ``x``-column of bins, its ``y``-quadrature of resp
 | ``j``, ``l`` | the bin (or ``x``-column) index and the ``y``-cell index; ``j'`` a second bin |
 | ``c_j`` | the center of bin ``j`` (``c^x_j``, ``c^y_l`` per axis of a joint summary) |
 | ``\tilde c_j`` | the location of bin ``j``'s mass: ``c_j``, or the centroid ``c_j + S_1^{(j)}/n_j`` (center plus mean offset) |
-| ``n_j`` | the count of bin ``j``; in the local fit, its design weight |
+| ``n_j`` | the count of bin ``j``, the sum of its samples' weights; in the local fit, its design weight |
 | ``n_{jl}``, ``N_j`` | the count of cell ``(j, l)`` of a joint summary, and of its ``x``-column ``j``, ``N_j = \sum_l n_{jl}`` |
 | ``B`` | the number of bins, as in a cost ``O(B \log B)`` |
 | ``S_p^{(j)}`` | the power-sum of order ``p`` about the center of bin ``j``, ``\sum_{i \in j} (X_i - c_j)^p`` |
@@ -35,7 +38,8 @@ Axis names are lower-case: an ``x``-column of bins, its ``y``-quadrature of resp
 | ``\mathbb{P}_X``, ``\mathbb{P}_n`` | the law of ``X``, with ``f_X = \mathrm{d}\mathbb{P}_X/\mathrm{d}x``, and the empirical measure, ``\mathbb{P}_n(A) = \#\{i : X_i \in A\}/n`` |
 | ``T`` | the summary map and its values: the summary ``T(n\mathbb{P}_n)``; ``n(T)`` its total count |
 | ``\mathcal{A}``, ``\mathcal{B}`` | sample multisets, ``T(\mathcal{A} \uplus \mathcal{B}) = T(\mathcal{A}) \oplus T(\mathcal{B})``, where ``\oplus`` is `merge!` |
-| ``\lambda`` | a summary's scalar multiplier: rescaling, weighted merging, the forgetting factor |
+| ``\mathbb{P}_\lambda`` | the weighted empirical measure, ``\mathbb{P}_\lambda(A) = \sum_i \lambda_i \mathbf{1}\{X_i \in A\}/\sum_i \lambda_i`` |
+| ``\lambda`` | a multiplier: a batch's weight, a summary's rescaling, weighted merging, the forgetting factor |
 | ``\mathcal{R}_h`` | the post-hoc readout that turns a summary into an estimate at a bandwidth |
 | ``J`` | the number of merged copies of a summary |
 
@@ -77,6 +81,7 @@ Axis names are lower-case: an ``x``-column of bins, its ``y``-quadrature of resp
 | Symbol | Meaning |
 |:--|:--|
 | ``f_X`` | the marginal density of ``X`` |
+| ``\hat f_{\lambda^2}`` | the density estimate with squared weights ``\lambda_i^2`` in place of ``\lambda_i`` |
 | ``f_{Y \mid X}`` | the conditional density of ``Y`` given ``X`` |
 | ``p_\tau(y \mid x)`` | the transition density at lag ``\tau`` |
 | ``m(x)`` | the conditional mean, ``\mathbb{E}[Y \mid X = x]`` |

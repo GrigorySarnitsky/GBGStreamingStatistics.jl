@@ -3,7 +3,7 @@ unit,words,longest_paragraph,admonitions
 "ARCHITECTURE.md § 0. Provenance",83,53,0
 "ARCHITECTURE.md § 1. Purpose and scope",247,74,0
 "ARCHITECTURE.md § 10. Open questions",322,321,0
-"ARCHITECTURE.md § 11. Decision log",3559,595,0
+"ARCHITECTURE.md § 11. Decision log",3814,595,0
 "ARCHITECTURE.md § 2. The central principle: the architecture follows establish",50,50,0
 "ARCHITECTURE.md § 3. The accumulated summary — the universal lower half",1040,480,0
 "ARCHITECTURE.md § 4. Estimand families (estimators — the exportable upper half",101,101,0
@@ -29,17 +29,17 @@ unit,words,longest_paragraph,admonitions
 "ARCHITECTURE.md § Estimand families (the operation taxonomy)",115,87,0
 "ARCHITECTURE.md § GBGStreamingStatistics — Architecture and Rationale",75,74,0
 "ARCHITECTURE.md § Naming conventions",86,82,0
-"ARCHITECTURE.md § References",670,624,0
-"ARCHITECTURE.md § The algebra of measures — a structural lens",396,126,0
+"ARCHITECTURE.md § References",797,751,0
+"ARCHITECTURE.md § The algebra of measures — a structural lens",425,147,0
 "ARCHITECTURE.md § The histogram is the summary; the ECF is deferred (likely ne",229,147,0
 "ARCHITECTURE.md § The spine: empirical measure → summary → post-hoc-smoothed e",79,79,0
 "ARCHITECTURE.md § The spine: empirical measure → summary → post-hoc-smoothed e / item 1",62,62,0
 "ARCHITECTURE.md § The spine: empirical measure → summary → post-hoc-smoothed e / item 2",148,94,0
 "ARCHITECTURE.md § Why a fine histogram is the canonical ``T`` (and the honest ",133,133,0
 "Accumulators.jl :: AbstractAccumulator",109,71,0
-"Accumulators.jl :: merge!(into::AbstractAccumulator, from::AbstractAccumulator;",360,105,0
-"Accumulators.jl :: observe!(summary::AbstractAccumulator, batch) -> summary",176,85,0
-"Accumulators.jl :: scale!(summary::AbstractAccumulator, weight) -> summary",177,59,0
+"Accumulators.jl :: merge!(into::AbstractAccumulator, from::AbstractAccumulator;",394,130,0
+"Accumulators.jl :: observe!(summary::AbstractAccumulator, batch; weight = 1) ->",877,165,0
+"Accumulators.jl :: scale!(summary::AbstractAccumulator, weight) -> summary",198,77,0
 "Accumulators.md § Accumulators",55,55,0
 "Accumulators.md § Operations",29,29,0
 "Bandwidth.jl :: bandwidth(summary::Histogram1D; rule = :normal, kernel = gau",913,129,0
@@ -65,7 +65,7 @@ unit,words,longest_paragraph,admonitions
 "ConditionalExpectations.md § ConditionalExpectations",87,87,0
 "Expectations.jl :: central_moment(summary::Histogram1D, p)",91,79,0
 "Expectations.jl :: expectation(summary::Histogram1D, g)",231,103,0
-"Expectations.jl :: expectation_standard_error(summary::Histogram1D, g)",77,56,0
+"Expectations.jl :: expectation_standard_error(summary::Histogram1D, g)",121,85,0
 "Expectations.jl :: expectation_with_standard_error(summary::Histogram1D, g)",81,43,0
 "Expectations.jl :: mean(summary::Histogram1D)",65,56,0
 "Expectations.jl :: pushforward_density(summary::Histogram1D, g, z;",218,86,0
@@ -77,7 +77,7 @@ unit,words,longest_paragraph,admonitions
 "Expectations.md § Recovered moments",30,30,0
 "FORMALIZATION.md § (preamble)",22,22,1
 "FORMALIZATION.md § Asymmetric kernels (§4.1) — `density`'s `gamma_kernel` / `be",166,166,0
-"FORMALIZATION.md § Bandwidth selection (§4.5) — `bandwidth`",657,657,0
+"FORMALIZATION.md § Bandwidth selection (§4.5) — `bandwidth`",698,698,0
 "FORMALIZATION.md § Conditional & transition density (§4.3) — `conditional_densi",325,257,0
 "FORMALIZATION.md § Conditional density standard error (§4.3) — `conditional_den",186,186,0
 "FORMALIZATION.md § Conditional expectation of a functional (§4.2) — `conditiona",153,153,0
@@ -90,20 +90,20 @@ unit,words,longest_paragraph,admonitions
 "FORMALIZATION.md § Marginal density (§4.1) — `density`",218,218,0
 "FORMALIZATION.md § Parametric start & normalization (§4.1) — `density`'s `start",302,302,0
 "FORMALIZATION.md § Per-bin power-sums about the bin center (`Histograms`, the s",412,160,0
-"FORMALIZATION.md § Pointwise standard error (§4.1) — `density_standard_error`, ",199,199,0
+"FORMALIZATION.md § Pointwise standard error (§4.1) — `density_standard_error`, ",243,243,0
 "FORMALIZATION.md § Power-sum quadrature — expectation of a functional (§4.B) — ",166,166,0
 "FORMALIZATION.md § Power-sum quadrature — pushforward density (§4.B) — `pushfor",157,157,0
-"FORMALIZATION.md § Power-sum quadrature — sampling standard error (§4.B) — `exp",101,101,0
+"FORMALIZATION.md § Power-sum quadrature — sampling standard error (§4.B) — `exp",154,154,0
 "FORMALIZATION.md § Response-aware local bandwidth (§4.5) — `bandwidth(::Histogr",160,136,0
-"FORMALIZATION.md § The cone — `scale!`, weighted `merge!`, hyperstatistics (§10",376,280,0
+"FORMALIZATION.md § The cone — `scale!`, weighted `merge!`, hyperstatistics (§10",518,412,0
 "FORMALIZATION.md § The kernel-weighting atom & local-polynomial jet (`Kernels._",318,318,0
 "GBGStreamingStatistics.jl :: GBGStreamingStatistics",158,74,0
 "GBGStreamingStatistics.md § GBGStreamingStatistics",19,19,0
-"Histograms.jl :: Histogram1D <: AbstractAccumulator",602,119,0
+"Histograms.jl :: Histogram1D <: AbstractAccumulator",626,119,0
 "Histograms.jl :: Histogram2D <: AbstractAccumulator",396,91,0
 "Histograms.jl :: observe_pairs!(summary::Histogram2D, x_past, y_now) -> summa",122,83,0
-"Histograms.jl :: read_histogram(parent, name)",125,61,0
-"Histograms.jl :: write_histogram(parent, name, summary)",194,77,0
+"Histograms.jl :: read_histogram(parent, name)",153,61,0
+"Histograms.jl :: write_histogram(parent, name, summary)",194,80,0
 "Histograms.md § Accumulation",17,17,0
 "Histograms.md § Histograms",27,27,0
 "Histograms.md § Persistence (HDF5)",70,70,0
@@ -116,7 +116,7 @@ unit,words,longest_paragraph,admonitions
 "LocalPolynomial.jl :: local_fit(locations, mass, response, x, kernel, degree, h)",318,116,0
 "MarginalDensity.jl :: ParametricStart(fit, logpdf, support)",294,102,0
 "MarginalDensity.jl :: density(summary::Histogram1D, x;",1027,795,0
-"MarginalDensity.jl :: density_standard_error(summary::Histogram1D, x; kernel = gau",307,144,0
+"MarginalDensity.jl :: density_standard_error(summary::Histogram1D, x; kernel = gau",383,144,0
 "MarginalDensity.jl :: density_with_standard_error(summary::Histogram1D, x; kernel ",123,63,0
 "MarginalDensity.jl :: exponential_start",35,34,0
 "MarginalDensity.jl :: gamma_start",27,26,0
@@ -127,13 +127,13 @@ unit,words,longest_paragraph,admonitions
 "MarginalDensity.md § Parametric starts",16,16,0
 "PERFORMANCE.md § (preamble)",22,22,1
 "PERFORMANCE.md § Benchmark coverage contract",74,44,1
-"PERFORMANCE.md § Hot-loop best practices",286,286,0
+"PERFORMANCE.md § Hot-loop best practices",303,303,0
 "PERFORMANCE.md § Performance",10,10,0
 "PERFORMANCE.md § The model — one critical path",195,159,0
 "TESTING.md § (preamble)",22,22,1
-"TESTING.md § Coverage matrix",726,389,0
+"TESTING.md § Coverage matrix",744,389,0
 "TESTING.md § Declared harness contracts",186,148,0
-"TESTING.md § Layers",850,850,0
+"TESTING.md § Layers",891,891,0
 "TESTING.md § Layout",280,153,1
 "TESTING.md § Testing",25,25,0
 "TESTING.md § The estimator contract",85,71,0
@@ -149,7 +149,7 @@ unit,words,longest_paragraph,admonitions
 "index.md § Main components",425,399,0
 "internals.md § Internals",108,71,1
 "internals.md § The local-polynomial jet — `LocalPolynomial.local_fit`",50,50,0
-"notation.md § Estimands",133,133,0
+"notation.md § Estimands",148,148,0
 "notation.md § Notation",65,65,0
 "notation.md § Orders",51,51,0
 "notation.md § Parameters",69,39,0
@@ -157,8 +157,8 @@ unit,words,longest_paragraph,admonitions
 "notation.md § Spelling",29,29,0
 "notation.md § The local fit",88,88,0
 "notation.md § The moments of the data",43,43,0
-"notation.md § The samples",99,91,0
-"notation.md § The summary",253,253,0
+"notation.md § The samples",144,132,0
+"notation.md § The summary",271,271,0
 "tutorial.md § Getting started",85,56,1
-"tutorial.md § The workflow",200,62,0
+"tutorial.md § The workflow",218,62,0
 "tutorial.md § Where to go next",26,26,0

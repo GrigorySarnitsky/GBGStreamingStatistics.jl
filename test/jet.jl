@@ -31,6 +31,16 @@ using GBGStreamingStatistics: Histograms, MarginalDensity, Bandwidth, Conditiona
   @test_call target_modules = mods bandwidth(h; rule = :aic)
   @test_call target_modules = mods bandwidth(h; rule = :plugin, kernel = gamma_kernel)
 
+  # the Float-count variant, whose squared weights take their own branches
+  w = Histogram1D(-5.0, 5.0, 100; count_type = Float64); w2 = Histogram1D(-5.0, 5.0, 100; count_type = Float64)
+  @test_call target_modules = mods observe!(w, samples; weight = 0.3)
+  @test_call target_modules = mods merge!(w, w2; weight = 0.3)
+  @test_call target_modules = mods scale!(w, 0.3)
+  @test_call target_modules = mods effective_sample_size(w)
+  @test_call target_modules = mods bandwidth(w; rule = :sj)
+  @test_call target_modules = mods density_with_standard_error(w, 0.0; h = 0.5)
+  @test_call target_modules = mods expectation_with_standard_error(w, cos)
+
   joint = Histogram2D(-5.0, 5.0, 50, -5.0, 5.0, 50)
   g2 = Histogram2D(-5.0, 5.0, 50, -5.0, 5.0, 50)
   xs = randn(1000); ys = randn(1000)

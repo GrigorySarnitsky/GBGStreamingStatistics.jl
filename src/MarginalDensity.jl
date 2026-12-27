@@ -10,7 +10,7 @@ module MarginalDensity
 
 using SpecialFunctions: loggamma
 
-using ..Histograms: Histogram1D, _nbins, _bincenter, _total, _host
+using ..Histograms: Histogram1D, _nbins, _bincenter, _total, _host, effective_sample_size
 using ..Expectations: _sample_mean, _sample_variance, _sample_std
 using ..LocalPolynomial: _hankel_solve
 using ..Kernels: gaussian_kernel, epanechnikov_kernel, _quad, _kernel_weight, AsymmetricKernel,
@@ -256,7 +256,7 @@ end
 function _normal_reference_h(summary::Histogram1D, kernel::K, degree::Integer) where {K}
   wikk, p = _wikk(kernel, degree)
   C = (wikk * 2.0^(p + 1) * sqrt(π) / _doublefactorial(2p - 1))^(1 / (2p + 1))
-  return C * _sample_std(summary) * float(_total(summary))^(-1 / (2p + 1))
+  return C * _sample_std(summary) * effective_sample_size(summary)^(-1 / (2p + 1))
 end
 
 
@@ -386,7 +386,7 @@ end
 
 # Default bandwidth for an asymmetric kernel: the gamma/beta-kernel rate b ∝ n^(−2/5) (Chen 1999/2000),
 # scaled by σ̂_X so the kernel's width at a typical point matches the symmetric optimum.
-_asymmetric_default_b(summary::Histogram1D) = _sample_std(summary) * float(_total(summary))^(-2 / 5)
+_asymmetric_default_b(summary::Histogram1D) = _sample_std(summary) * effective_sample_size(summary)^(-2 / 5)
 
 
 # Each bin's representative location for the post-hoc estimators, set by `binning`. `:simple` — the
@@ -651,9 +651,9 @@ end
 #          (else R(K), 1), the Jones renormalization's variance inflation near an edge. `start` leaves the
 #          leading variance unchanged (θ̂'s O(1/n) uncertainty is a documented omission), so needs nothing.
 function _se_scale(summary::Histogram1D, x, kernel::K, hh, adaptive, support, binning) where {K}
-  n = _total(summary)
   heff = hh
   if adaptive
+    n = _total(summary)
     counts = _host(summary.counts)
     centers = _bin_locations(summary, counts, binning)
     _, geometric_mean = _abramson(counts, centers, n, kernel, hh)
@@ -663,18 +663,42 @@ function _se_scale(summary::Histogram1D, x, kernel::K, hh, adaptive, support, bi
   slower, supper = support === nothing ? (-Inf, Inf) : (float(support[1]), float(support[2]))
   Reff = _kernel_sq_mass(kernel, x, hh, slower, supper)
   a = _kernel_mass(kernel, x, hh, slower, supper)
-  return sqrt(Reff / (n * heff)) / a
+  return sqrt(Reff / (effective_sample_size(summary) * heff)) / a
 end
 
 
 # SE(x) = √(max(Var, 0)), the finite-sample KDE variance Var = R_eff·f̂_X/(n·h_eff·a²) − f̂_X²/n: the leading
 # (nh)⁻¹ term (`_se_scale`²) minus the n⁻¹ term (Wand & Jones 1995) that keeps the band from over-widening
-# where f̂_X is not small (the mode, the boundary), given the recovered f̂_X = `fx`.
-function _se_from(summary::Histogram1D, x, fx, kernel::K, hh, adaptive, support, binning) where {K}
-  n = _total(summary)
+# where f̂_X is not small (the mode, the boundary), given the recovered f̂_X = `fx`. Under weights the variance
+# is Σλ_i²(K_h(x − X_i) − f̂_X)²/(Σλ_i)² (Owen 2013, eq. 9.9): expanded, with r = `ratio` the local ratio of
+# `_squared_weight_ratios`, it is [r·R_eff·f̂_X/(h_eff·a²) − (2r − 1)·f̂_X²]/n_eff, the form above at r = 1.
+function _se_from(summary::Histogram1D, x, fx, ratio, kernel::K, hh, adaptive, support, binning) where {K}
+  n = effective_sample_size(summary)
   s2 = _se_scale(summary, x, kernel, hh, adaptive, support, binning)^2   # R_eff / (n·h_eff·a²)
   f = max(fx, 0.0)
-  return sqrt(max(s2 * f - f^2 / n, 0.0))
+  return sqrt(max(s2 * ratio * f - (2 * ratio - 1) * f^2 / n, 0.0))
+end
+
+
+# r(x) = [Σ_j Q_j K_h(c̃_j − x)/Σ_j Q_j] / [Σ_j n_j K_h(c̃_j − x)/Σ_j n_j], Q_j the bin's sum of squared weights: how
+# much more of the squared weight than of the weight lies near x. It is 1 when the weights do not depend on
+# the values, and always for integer counts. Formed over all points at once, so the bin locations are built
+# once, not per point.
+_squared_weight_ratios(summary::Histogram1D, xs, kernel, hh, binning) =
+  _squared_weight_ratios(summary, summary.squared_weights, xs, kernel, hh, binning)
+
+_squared_weight_ratios(summary::Histogram1D, ::Nothing, xs, kernel, hh, binning) = _eachpoint(_ -> 1.0, xs)
+
+function _squared_weight_ratios(summary::Histogram1D, squared_weights, xs, kernel::K, hh, binning) where {K}
+  counts = _host(summary.counts)
+  Q = _host(squared_weights)
+  centers = _bin_locations(summary, counts, binning)
+  n = sum(counts)
+  total_Q = sum(Q)
+  return _eachpoint(xs) do x
+    f = _kde_h(counts, centers, n, x, kernel, hh)
+    f > 0 ? _kde_h(Q, centers, total_Q, x, kernel, hh) / f : 1.0
+  end
 end
 
 
@@ -699,6 +723,17 @@ smoothing `kernel` ``K`` — any symmetric ``\\int K = 1`` callable, default
 pointwise *variability band* is ``\\hat f_X(x) \\pm 1.96 \\operatorname{SE}(x)`` (95\\%) — a
 band about ``\\mathbb{E}\\hat f_X``, so it covers ``f_X`` where the ``O(h^2)`` smoothing bias is small
 and narrows that coverage at a sharp mode or in a tail.
+
+**Weighted and correlated samples.** For samples of weights ``\\lambda_i`` the estimator is the root of
+
+```math
+\\frac{1}{n_{\\mathrm{eff}}} \\Bigl[\\frac{R(K) \\hat f_{\\lambda^2}(x)}{h} - 2 \\hat f_X(x) \\hat f_{\\lambda^2}(x) + \\hat f_X(x)^2\\Bigr],
+```
+
+where ``n_{\\mathrm{eff}}`` is the [`effective_sample_size`](@ref GBGStreamingStatistics.Histograms.effective_sample_size)
+and ``\\hat f_{\\lambda^2}`` the density estimate with ``\\lambda_i^2`` in place of ``\\lambda_i``: the variance of a weighted mean
+(Owen 2013) applied to ``K_h``. Equal weights give the form above. The samples are taken to be independent; for correlated ones, see
+[`observe!`](@ref GBGStreamingStatistics.Accumulators.observe!).
 
 **It tracks the estimator's options** — pass the *same* options you gave `density` and the standard error is
 that of *that* estimate (or use
@@ -726,7 +761,10 @@ julia> density_standard_error(summary, 0.5) > 0
 true
 ```
 
-Reference: M. P. Wand & M. C. Jones (1995), [*Kernel Smoothing*](https://doi.org/10.1201/b14876), Chapman & Hall.
+# References
+
+- M. P. Wand & M. C. Jones (1995), [*Kernel Smoothing*](https://doi.org/10.1201/b14876), Chapman & Hall.
+- A. B. Owen (2013), [*Monte Carlo Theory, Methods and Examples*](https://artowen.su.domains/mc/) (no DOI), ch. 9.
 """
 function density_standard_error(summary::Histogram1D, x::Real;
                                 kernel = gaussian_kernel, degree::Integer = 0,
@@ -741,7 +779,8 @@ function density_standard_error(summary::Histogram1D, x::Real;
   hh > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
   fx = density(summary, x; h = hh, kernel = kernel, degree = degree, adaptive = adaptive,
                support = support, start = start, normalize = normalize, binning = binning)
-  return _se_from(summary, x, fx, kernel, hh, adaptive, support, binning)
+  ratio = _squared_weight_ratios(summary, x, kernel, hh, binning)
+  return _se_from(summary, x, fx, ratio, kernel, hh, adaptive, support, binning)
 end
 
 function density_standard_error(summary::Histogram1D, xs::AbstractVector;
@@ -757,8 +796,9 @@ function density_standard_error(summary::Histogram1D, xs::AbstractVector;
   hh > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
   fxs = density(summary, xs; h = hh, kernel = kernel, degree = degree, adaptive = adaptive,
                 support = support, start = start, normalize = normalize, binning = binning)
-  return [_se_from(summary, x, f, kernel, hh, adaptive, support, binning)
-          for (f, x) in zip(fxs, xs)]
+  ratios = _squared_weight_ratios(summary, xs, kernel, hh, binning)
+  return [_se_from(summary, x, f, r, kernel, hh, adaptive, support, binning)
+          for (f, r, x) in zip(fxs, ratios, xs)]
 end
 
 
@@ -801,8 +841,9 @@ function density_with_standard_error(summary::Histogram1D, x::Real;
   hh > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
   fx = density(summary, x; h = hh, kernel = kernel, degree = degree, adaptive = adaptive,
                support = support, start = start, normalize = normalize, binning = binning)
+  ratio = _squared_weight_ratios(summary, x, kernel, hh, binning)
   return (value = fx,
-          standard_error = _se_from(summary, x, fx, kernel, hh, adaptive, support, binning))
+          standard_error = _se_from(summary, x, fx, ratio, kernel, hh, adaptive, support, binning))
 end
 
 function density_with_standard_error(summary::Histogram1D, xs::AbstractVector;
@@ -818,8 +859,9 @@ function density_with_standard_error(summary::Histogram1D, xs::AbstractVector;
   hh > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
   fxs = density(summary, xs; h = hh, kernel = kernel, degree = degree, adaptive = adaptive,
                 support = support, start = start, normalize = normalize, binning = binning)
-  ses = [_se_from(summary, x, f, kernel, hh, adaptive, support, binning)
-         for (f, x) in zip(fxs, xs)]
+  ratios = _squared_weight_ratios(summary, xs, kernel, hh, binning)
+  ses = [_se_from(summary, x, f, r, kernel, hh, adaptive, support, binning)
+         for (f, r, x) in zip(fxs, ratios, xs)]
   return (value = fxs, standard_error = ses)
 end
 

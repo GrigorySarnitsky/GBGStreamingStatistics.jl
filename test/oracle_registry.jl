@@ -35,6 +35,8 @@ const ORACLE_PROVENANCE = Dict{Symbol, Tuple{Symbol, String}}(
   :std             => (:independent, "histograms.jl — the square root of the recovered variance against the raw data's"),
   :central_moment  => (:independent, "histograms.jl — equals the direct central moments of the raw data, and the true Gaussian moments"),
 
+  :effective_sample_size => (:independent, "weights.jl — equals (Σλ)²/Σλ² of the raw weights, and the closed forms of a mixture and of exponential forgetting"),
+
   # ---- power-sum quadrature ----
   :expectation                              => (:analytic, "expectations.jl — 𝔼[cos X] = e^{-1/2} and the MGF on Gaussian data; polynomial exactness against the raw sum"),
   :expectation_standard_error               => (:independent, "expectations.jl — reduces to s/√n of the raw samples, and the Monte-Carlo spread across independent datasets"),

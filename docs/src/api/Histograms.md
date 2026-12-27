@@ -20,6 +20,14 @@ folds two-time pairs into a `Histogram2D`.
 observe_pairs!
 ```
 
+## Effective sample size
+
+The number of samples a weighted summary is worth, read by the bandwidths and standard errors.
+
+```@docs
+effective_sample_size
+```
+
 ## Persistence (HDF5)
 
 With the `HDF5` package loaded, a summary reads from and writes to an HDF5 group of a file you open and

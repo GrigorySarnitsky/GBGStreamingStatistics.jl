@@ -114,7 +114,9 @@ conditional mean of a response, ``m(x) = \mathbb{E}[Y \mid X = x]``, the conditi
 homogeneous of degree zero in the measure: rescale the summary by a factor, ``T \mapsto \lambda \cdot T``, and it is unchanged, so
 it lives not on the cone but on its projectivization, the probability measures. The
 `scale!`-invariance §10 verifies (a `conditional_mean` unmoved by reweighting) *is* this degree-zero
-homogeneity. Because the readout ``\mathcal{R}_h`` is degree zero while the cone operations are linear, ``\mathcal{R}_h``
+homogeneity. Bandwidths and standard errors also need the number
+of samples, which no measure carries: a Float-count `Histogram1D` keeps the squared weights beside the measure and reads
+``n_{\mathrm{eff}}``, of degree zero too (a `Histogram2D` does not yet). Because the readout ``\mathcal{R}_h`` is degree zero while the cone operations are linear, ``\mathcal{R}_h``
 is not a cone homomorphism — the estimand-agnostic-accumulation / post-hoc-smoothing split restated:
 pooling must happen on the cone (linear, mergeable), and the degree-zero readout must stay post hoc.
 
@@ -821,7 +823,8 @@ intentional).
   caveat: the mixture's total mass is ``\sum_k \pi_k`` (``\approx 1`` for a normalized law), so its
   *default* bandwidth reads ``n \approx 1`` — pass an explicit ``h`` (or rescale the weights to a
   representative sample size). An effective-sample-size bandwidth for weighted summaries
-  (Kish ``(\sum_i \lambda_i)^2 / \sum_i \lambda_i^2``) is a possible refinement, not built.
+  (Kish ``(\sum_i \lambda_i)^2 / \sum_i \lambda_i^2``) is a possible refinement, not built. *(Superseded for `Histogram1D`:
+  built, see the weighted-samples entry at the end of this log.)*
 
 - **Linear (centroid) binning — the default for `density`** (§4.1). *Built.* The binned KDE places each
   bin's mass at a representative location ``\tilde c_j``. The geometric center ``\tilde c_j = c_j`` (simple binning)
@@ -971,6 +974,21 @@ intentional).
   refused rather than read for an element type, since a summary has two. The scatter and merge refuse a
   backend mismatch; a batch with no backend KernelAbstractions can name (a range) is host data, accepted.
 
+- **Weighted samples and the effective sample size — `Histogram1D`** (§3, §10). *Built, 2026-12-27.*
+  `observe!(summary, batch; weight)` folds a batch in with a weight, for averages over uneven steps. A Float-count
+  `Histogram1D` stores one more array, the per-bin sums of squared weights, added by `merge!` and scaled by
+  ``\lambda^2``; integer counts, whose weights are all 1, store nothing more. Before, every reader took the total count
+  for the sample size, so the unit of the weights set the bandwidth and the standard errors. Now the bandwidths and
+  the corrected variance read ``n_{\mathrm{eff}} = (\sum_i \lambda_i)^2/\sum_i \lambda_i^2``, and the standard errors Owen's (2013)
+  ``\sum_i \lambda_i^2 (g(X_i) - \widehat{\mathbb{E}}[g])^2/(\sum_i \lambda_i)^2`` bin by bin. The array is per bin, not one total,
+  because weights often depend on the value (a time step that shortens where ``X`` is large): in simulation
+  ``n_{\mathrm{eff}}`` alone then misjudges the standard error by up to 1.8 times, the per-bin form by at most a few percent. The
+  price is a weaker algebra: counts and power-sums stay a cone, but doubling the weights is no longer the same as
+  merging a second copy, which holds twice the samples. An integer-count summary refuses to absorb a Float-count one,
+  whose squared weights it would drop; a file from before them reads them as unknown, never as a guess. Correlation between samples is not in the summary and not corrected; the
+  `observe!` docstring says how to account for it. The same for `Histogram2D`, whose local-fit leverage needs its own
+  derivation, is a recorded gap.
+
 Open decisions still flagged [OPEN] in §10 (the projection road, `HistogramND`, vector-valued
 conditioning, prior-art mirroring) graduate to entries here when they are settled.
 
@@ -1052,6 +1070,17 @@ The load-bearing works the package implements or pins to:
   P. Ronceray & C. P. Broedersz (2020), [*Inferring the dynamics of underdamped stochastic
   systems*](https://doi.org/10.1103/PhysRevLett.125.058103), Phys. Rev. Lett. 125. (Projection road;
   ULI on samples paired with their time derivatives.)
+- A. B. Owen (2013), [*Monte Carlo Theory, Methods and Examples*](https://artowen.su.domains/mc/) (no DOI), ch. 9.
+  (The variance of a weighted mean and the effective sample size of weighted samples.)
+- J. V. Castellana & M. R. Leadbetter (1986), [*On smoothed probability density estimation for stationary
+  processes*](https://doi.org/10.1016/0304-4149%2886%2990095-5), Stoch. Process. Appl. 21(2). (The variance of a density
+  estimate from a correlated stream.)
+- A. Sokal (1997), [*Monte Carlo Methods in Statistical Mechanics: Foundations and New
+  Algorithms*](https://doi.org/10.1007/978-1-4899-0319-8_6). (The integrated correlation time.)
+- J. M. Flegal & G. L. Jones (2010), [*Batch means and spectral variance estimators in Markov chain Monte
+  Carlo*](https://doi.org/10.1214/09-AOS735), Ann. Statist. 38(2). (Batch means.)
+- P. Hall, S. N. Lahiri & Y. K. Truong (1995), [*On bandwidth choice for density estimation with dependent
+  data*](https://doi.org/10.1214/aos/1034713655), Ann. Statist. 23(6). (The bandwidth of a correlated sequence.)
 - L. van Hove (1954), [*Correlations in space and time …*](https://doi.org/10.1103/PhysRev.95.249),
   Phys. Rev. 95. (The MD two-time conditional density — the cross-domain anchor.)
 - C. Beck & E. G. D. Cohen (2003),

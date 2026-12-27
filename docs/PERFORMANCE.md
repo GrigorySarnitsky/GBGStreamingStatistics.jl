@@ -47,7 +47,8 @@ per grid point per step. Everything else is second-order:
   hyperstatistical mixture (one weighted `merge!` per parameter value) and exponential forgetting (one
   `scale!` per block) cost a bin-sweep each, negligible beside the per-sample accumulation, and
   allocation-free like `merge!`. The `count_type = Float64` variant routes `observe!` through the GPU
-  atomic-*float* add — the same memory-/atomic-bound profile as the integer-count path.
+  atomic-*float* add — the same memory-/atomic-bound profile as the integer-count path. A `Histogram1D`
+  then adds one atomic per sample, the squared weight; the integer-count path compiles it away.
 
 ## Benchmark coverage contract
 

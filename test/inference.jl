@@ -52,6 +52,19 @@ using Random
     end
   end
 
+  @testset "the readouts of a weighted summary" begin
+    weighted = Histogram1D(-1.25, 1.25, 400; count_type = Float64); observe!(weighted, x; weight = 0.3)
+    @test (@inferred effective_sample_size(summary)) !== nothing
+    @test (@inferred effective_sample_size(weighted)) !== nothing
+    @test (@inferred var(weighted)) !== nothing
+    @test (@inferred bandwidth(weighted)) !== nothing
+    @test (@inferred expectation_with_standard_error(weighted, cos)) !== nothing
+    for points in (xs, v, 0.1)
+      @test (@inferred density(weighted, points)) !== nothing
+      @test (@inferred density_with_standard_error(weighted, points)) !== nothing
+    end
+  end
+
   @testset "the conditional readouts" begin
     for points in (xs, v, 0.1)
       @test (@inferred conditional_mean(joint, points; h = 0.2)) !== nothing

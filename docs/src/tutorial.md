@@ -45,6 +45,12 @@ for batch in stream
 end
 ```
 
+Where the steps between batches are uneven, weight each by the time it represents (with `count_type = Float64`):
+
+```julia
+observe!(summary, batch; weight = Δt)
+```
+
 Summaries from independent chunks or devices combine with [`merge!`](@ref) — the monoid
 operation that makes parallel accumulation free:
 

@@ -169,15 +169,14 @@ end
 and the conditional variance of the transformed response
 ``\\operatorname{Var}(g(Y)\\mid X = x) = \\mathbb{E}[g(Y)^2\\mid X = x] - \\mathbb{E}[g(Y)\\mid X = x]^2``.
 
-**Estimator.** The estimate is the leverage times the noise scale,
-``\\sqrt{\\hat\\ell(x) (\\widehat{\\mathbb{E}}[g^2\\mid X = x] - \\widehat{\\mathbb{E}}[g\\mid X = x]^2)}``: the
+**Estimator.** The estimate is ``\\sqrt{\\hat\\ell(x) (\\widehat{\\mathbb{E}}[g^2\\mid X = x] - \\widehat{\\mathbb{E}}[g\\mid X = x]^2)}``: the
 leverage ``\\hat\\ell(x)`` of the local fit (correct at any `degree`) times the plug-in conditional variance
 of ``g(Y)`` — itself two evaluations of `conditional_expectation` (``\\mathbb{E}[g^2\\mid X = x]`` with ``g^2`` for the
 functional). This is the analog of the marginal
 [`expectation_standard_error`](@ref GBGStreamingStatistics.Expectations.expectation_standard_error),
 ``\\sqrt{\\operatorname{Var}(g(X)) / n}``, with the global-mean leverage ``1/n`` replaced by the local
 ``\\sum_j N_j \\omega_j^2``; at ``g = \\mathrm{identity}`` it is the standard error of the conditional mean
-``m(x)``. It is the plug-in sampling error (not the ``O(h^2)`` smoothing bias). It is `NaN` where no data
+``m(x)``. It is the plug-in sampling error (not the ``O(h^2)`` smoothing bias). The pairs are assumed independent. It is `NaN` where no data
 is local to ``x``.
 
 Arguments: as for [`conditional_expectation`](@ref GBGStreamingStatistics.ConditionalExpectations.conditional_expectation).
@@ -446,7 +445,7 @@ GBGStreamingStatistics.ConditionalExpectations.conditional_expectation_standard_
 ``\\sqrt{\\hat\\ell(x) (\\hat\\mu_4(x) - \\hat\\sigma^4(x))}``, with ``\\hat\\mu_4`` the ``y``-quadrature of the
 smooth ``(Y - \\hat m(x))^4`` off the order-2 ``y``-power-sums — so the quadrature, ``O(\\Delta_y^2)`` in the response-bin width,
 captures the conditional kurtosis (a heavy-tailed response widens the band) with no 4th-moment storage.
-It is the leading-order SE common to both variance methods. A vector `x` returns a vector, `NaN` where
+The pairs are taken to be independent. A vector `x` returns a vector, `NaN` where
 no data is local.
 
 Arguments: as for [`conditional_variance`](@ref
@@ -612,14 +611,16 @@ end
         degree = kernel_x isa AsymmetricKernel ? 0 : 1, h_x, h_z)
 
 **Estimand.** The estimand is the pointwise standard error of the conditional pushforward density
-`conditional_pushforward_density` ``\\equiv f_{g(Y)\\mid X}``, the sampling error of the density of the transformed response ``g(Y)`` at ``z`` given ``x``.
+`conditional_pushforward_density` ``\\equiv f_{g(Y)\\mid X}``.
 
 **Estimator.** The band is the two-term (kernel term minus squared-density term) ``\\sqrt{\\hat\\ell(x) [R(K_z)\\hat f_{g(Y)\\mid X}/h_z - \\hat f_{g(Y)\\mid X}^2]}``:
 the local-regression leverage ``\\hat\\ell(x)`` of the fit in ``x`` (correct at any `degree`) times the variance of the
 response ``K_{h_z}(g(Y) - z)`` — ``R(K_z) = \\int K_z^2`` by quadrature, the analytic form since the
 order-2 ``y``-quadrature cannot resolve the squared narrow kernel ``K_{h_z}^2``. At `degree` 0 it reduces asymptotically to the
 [`conditional_density_standard_error`](@ref GBGStreamingStatistics.ConditionalDensity.conditional_density_standard_error)
-of the transformed response. Only a symmetric `kernel_z` is supported.
+of the transformed response.
+
+The pairs are taken to be independent. Only a symmetric `kernel_z` is supported.
 
 Arguments: as for [`conditional_pushforward_density`](@ref
 GBGStreamingStatistics.ConditionalExpectations.conditional_pushforward_density).

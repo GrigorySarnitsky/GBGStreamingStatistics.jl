@@ -9,7 +9,7 @@ module Bandwidth
 
 using FFTW
 
-using ..Histograms: Histogram1D, Histogram2D, _total, _bincenter, _column_sums, _host
+using ..Histograms: Histogram1D, Histogram2D, _total, _bincenter, _column_sums, _host, effective_sample_size
 using ..Expectations: _sample_std
 using ..LocalPolynomial: local_fit
 using ..Kernels: gaussian_kernel, _quad, AsymmetricKernel
@@ -17,6 +17,17 @@ using ..ConditionalExpectations: _residual_response
 using ..MarginalDensity: _normal_reference_h, _kde_h, _asymmetric_default_b
 
 import ..GBGStreamingStatistics: bandwidth
+
+
+# The bin counts scaled to total the effective sample size, and that size: what the data-driven selectors read
+# as counts and n. The mean integrated squared error is a bias term, which depends on the counts only through
+# their shares of the total, plus a variance term R(K)/h · Σλ_i²/(Σλ_i)² = R(K)/(n_eff h), so weighted samples
+# enter `:normal`, `:sj` and `:isj` as n_eff equally weighted ones; for the `:aic` penalty and the `:plugin`
+# variance constant that needs weights unrelated to the values. With integer counts the factor is exactly 1.
+function _effective_counts(summary::Histogram1D)
+  n = effective_sample_size(summary)
+  return Float64.(_host(summary.counts)) .* (n / float(_total(summary))), n
+end
 
 
 # --- Sheather–Jones solve-the-equation plug-in (`rule = :sj`), from the binned summary ---
@@ -64,7 +75,7 @@ end
 
 # Binned empirical quantile at a given level (linear interpolation in the crossing bin) — for the robust SJ scale.
 function _binned_quantile(summary::Histogram1D, p)
-  counts = summary.counts
+  counts = _host(summary.counts)
   target = p * _total(summary)
   cum = zero(eltype(counts))
   @inbounds for j in eachindex(counts)
@@ -86,8 +97,7 @@ _canonical_ratio(kernel) =
 
 
 function _sheather_jones(summary::Histogram1D, kernel::K) where {K}
-  counts = Float64.(_host(summary.counts))
-  n = float(_total(summary))
+  counts, n = _effective_counts(summary)
   binwidth = inv(summary.scale)
   σ = _sample_std(summary)
   iqr = _binned_quantile(summary, 0.75) - _binned_quantile(summary, 0.25)
@@ -173,8 +183,7 @@ end
 
 
 function _aic_select(summary::Histogram1D, kernel::K) where {K}
-  counts = Float64.(_host(summary.counts))
-  n = float(_total(summary))
+  counts, n = _effective_counts(summary)
   binwidth = inv(summary.scale)
   bw0 = _normal_reference_h(summary, gaussian_kernel, 0)   # the Gaussian normal reference centres the grid
   occ = findall(>(0), counts)
@@ -213,9 +222,8 @@ end
 
 
 function _isj(summary::Histogram1D, kernel::K) where {K}
-  counts = Float64.(_host(summary.counts))
+  counts, N = _effective_counts(summary)
   nbins = length(counts)
-  N = float(_total(summary))
   a = FFTW.r2r(counts ./ N, FFTW.REDFT10)               # type-2 DCT of the binned density (sums to 1)
   a2 = a[2:end] .^ 2                                     # squared coefficients, DC term dropped
   Isq = Float64[k^2 for k in 1:nbins-1]
@@ -279,8 +287,7 @@ end
 
 
 function _plugin_asymmetric(summary::Histogram1D, kernel::AsymmetricKernel)
-  counts = Float64.(_host(summary.counts))
-  n = float(_total(summary))
+  counts, n = _effective_counts(summary)
   centers = [_bincenter(summary, j) for j in eachindex(counts)]
   klower, kupper = kernel.support
   occ = [j for j in eachindex(counts) if counts[j] > 0 && klower < centers[j] < kupper]
@@ -320,7 +327,8 @@ plug-in uses, is its leading-order large-``n`` expansion for the smoothing `kern
 `degree` ``d``.
 
 **Estimator** (`rule = :normal`, the kernel- and degree-aware normal-reference plug-in). From the sample
-standard deviation ``\\hat\\sigma_X``, read back from the summary's stored moments, and the sample size ``n``,
+standard deviation ``\\hat\\sigma_X``, read back from the summary's stored moments, and the sample size ``n`` (in every rule, the
+[`effective_sample_size`](@ref GBGStreamingStatistics.Histograms.effective_sample_size) of weighted samples),
 
 ```math
 h = C(K, d) \\hat\\sigma_X n^{-1/(2q+1)},
@@ -342,8 +350,7 @@ R(K) &= \\int K^2, \\qquad \\mu_2(K) = \\int u^2 K(u)\\,\\mathrm{d}u,
 
 where ``R(K)`` and ``\\mu_2(K)`` are computed by quadrature, so any ``K`` is supported. For the Gaussian kernel at
 `degree` 0 this is Silverman's rule ``(4/3)^{1/5}\\hat\\sigma_X n^{-1/5}``; for the Epanechnikov
-kernel it is ``\\approx 2.34 \\hat\\sigma_X n^{-1/5}`` (``2.214\\times`` the Gaussian ``h``). Every
-input is read back from `summary`, the binned histogram of the sample stream.
+kernel it is ``\\approx 2.34 \\hat\\sigma_X n^{-1/5}`` (``2.214\\times`` the Gaussian ``h``).
 
 **Estimator** (`rule = :sj`, the data-driven Sheather–Jones plug-in; `degree` 0/1). The curvature
 ``\\psi_4 = R(f_X'')`` and its pilot ``\\psi_6`` (the third derivative's roughness) are estimated from the
@@ -412,8 +419,11 @@ joint-summary selector `bandwidth(summary::Histogram2D, x; rule = :local)` (belo
 """
 function bandwidth(summary::Histogram1D; rule::Symbol = :normal,
                    kernel = gaussian_kernel, degree::Integer = 0)
-  n = _total(summary)
-  n ≥ 2 || throw(ArgumentError("bandwidth needs at least 2 samples (got n = $(Int(n)))"))
+  n = effective_sample_size(summary)
+  isnan(n) && throw(ArgumentError("bandwidth: the summary's effective sample size is unknown (its file was " *
+    "written without squared weights, see `read_histogram`); pass the bandwidth `h` yourself"))
+  n ≥ 2 - 1e-8 ||                                  # two equal weights give 2 only to round-off
+    throw(ArgumentError("bandwidth needs an effective sample size of at least 2 (got $n)"))
   degree ≥ 0 || throw(ArgumentError("degree must be ≥ 0 (got $degree)"))
   if kernel isa AsymmetricKernel
     degree == 0 ||

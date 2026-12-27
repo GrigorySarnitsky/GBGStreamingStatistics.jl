@@ -23,8 +23,9 @@ _mk(data; lower = -8.0, upper = 8.0, nbins = 800) =
   @test var(summary; corrected = false) ≈ v0u
   @test central_moment(summary, 4) ≈ cm4
   @test sum(summary.counts) ≈ 3 * n0
-  # (the corrected variance is *not* scale-invariant — its Bessel n/(n-1) legitimately shifts with n)
-  @test var(summary; corrected = true) ≈ v0u * (3n0) / (3n0 - 1)
+  # the corrected variance too: scaling the weights adds no samples, so its n/(n-1) stays the sample count's
+  @test var(summary; corrected = true) ≈ v0u * n0 / (n0 - 1)
+  @test effective_sample_size(summary) ≈ n0
 
   # homogeneity: scale by a then b equals scale by a·b
   Random.seed!(102); d = randn(60_000)
@@ -32,6 +33,7 @@ _mk(data; lower = -8.0, upper = 8.0, nbins = 800) =
   onestep = _mk(d); scale!(onestep, 6.0)
   @test twostep.counts ≈ onestep.counts
   @test twostep.powersums ≈ onestep.powersums
+  @test twostep.squared_weights ≈ onestep.squared_weights
 
   # weight = 1 is the identity
   Random.seed!(103); d = randn(40_000)
@@ -49,7 +51,7 @@ end
   a = _mk(da); b = _mk(db)
   i_w1 = merge!(deepcopy(a), b; weight = 1)
   i_plain = merge!(deepcopy(a), b)
-  @test i_w1.counts == i_plain.counts && i_w1.powersums == i_plain.powersums
+  @test i_w1.counts == i_plain.counts && i_w1.powersums == i_plain.powersums && i_w1.squared_weights == i_plain.squared_weights
 
   # a weighted merge needs a Float-count `into`
   @test_throws ArgumentError merge!(Histogram1D(-8.0, 8.0, 800), _mk(da); weight = 0.5)
@@ -59,12 +61,18 @@ end
   w = 0.37
   lhs = _mk(da); merge!(lhs, _mk(db); weight = w)
   rhs = _mk(da); fb = _mk(db); scale!(fb, w); merge!(rhs, fb)
-  @test lhs.counts ≈ rhs.counts && lhs.powersums ≈ rhs.powersums
+  @test lhs.counts ≈ rhs.counts && lhs.powersums ≈ rhs.powersums && lhs.squared_weights ≈ rhs.squared_weights
 
   # distributivity of the scalar action over the addition:  scale(a,w) + scale(b,w) = scale(a+b, w)
   left = _mk(da); scale!(left, w); tb = _mk(db); scale!(tb, w); merge!(left, tb)
   right = _mk(da); merge!(right, _mk(db)); scale!(right, w)
-  @test left.counts ≈ right.counts && left.powersums ≈ right.powersums
+  @test left.counts ≈ right.counts && left.powersums ≈ right.powersums && left.squared_weights ≈ right.squared_weights
+
+  # doubling the weights is not merging a second copy: the counts agree, the number of samples does not
+  doubled = _mk(da); n = effective_sample_size(doubled); scale!(doubled, 2.0)
+  repeated = _mk(da); merge!(repeated, _mk(da))
+  @test doubled.counts ≈ repeated.counts
+  @test effective_sample_size(doubled) ≈ n && effective_sample_size(repeated) ≈ 2n
 end
 
 
@@ -80,7 +88,10 @@ end
   merge!(mixture, T1; weight = 0.5 / sum(T1.counts))     # wₖ/Nₖ — each component normalized to a probability measure
   merge!(mixture, T2; weight = 0.5 / sum(T2.counts))
   @test sum(mixture.counts) ≈ 1.0                         # total mass = Σ wₖ
-  # the mixture's mass is ≈ 1, so the *default* bandwidth (read off n ≈ 1) would oversmooth — supply h
+  # the default bandwidth reads the effective sample size, not the total mass 1
+  @test effective_sample_size(mixture) ≈ 400_000
+  @test bandwidth(mixture; rule = :sj) < 0.2
+  @test density(mixture, 2.0; h = bandwidth(mixture; rule = :sj)) ≈ mix(2.0)  atol = 1e-2
   for x in (-3.0, -2.0, 0.0, 2.0, 3.0)
     @test density(mixture, x; h = 0.12) ≈ mix(x)  atol = 1e-2
   end
@@ -93,11 +104,10 @@ end
     @test density(M73, x; h = 0.12) ≈ mix(x; w1 = 0.7)  atol = 1e-2
   end
 
-  # equal component sizes ⇒ the bare weights wₖ keep the total a real sample count, so the default
-  # bandwidth works directly (Nₖ is then a global constant that cancels in the density normalization)
+  # equal component sizes ⇒ the bare weights wₖ give the same mixture (Nₖ is then a common factor)
   Mbare = Histogram1D(-10.0, 10.0, 1000; count_type = Float64)
   merge!(Mbare, T1; weight = 0.5); merge!(Mbare, T2; weight = 0.5)
-  @test sum(Mbare.counts) ≈ Float64(sum(T1.counts))     # a representative n, not 1
+  @test bandwidth(Mbare) ≈ bandwidth(mixture)
   @test density(Mbare, 0.0) ≈ mix(0.0)  atol = 1e-2
 end
 

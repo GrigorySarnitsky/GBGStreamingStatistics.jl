@@ -83,8 +83,9 @@ recorded in `ARCHITECTURE.md` §4 meanwhile.
 ## The cone — `scale!`, weighted `merge!`, hyperstatistics (§10)
 
 - **Object.** the summary monoid ``(\mathcal{S}, \oplus, 0)`` of the previous entry, equipped also with a
-  nonnegative scalar action ``\lambda \cdot T`` (`scale!` — multiply every count and power-sum by ``\lambda \ge 0``),
-  making ``\mathcal{S}`` a *convex cone*: closed under ``\oplus`` and under nonnegative scaling, hence
+  nonnegative scalar action ``\lambda \cdot T`` (`scale!` — multiply every count and power-sum by ``\lambda \ge 0``, and a
+  `Histogram1D`'s squared weights by ``\lambda^2``),
+  making the counts and power-sums a *convex cone*: closed under ``\oplus`` and under nonnegative scaling, hence
   under all nonnegative linear combinations ``\sum_k \pi_k T_k`` (the weighted
   `merge!(into, from; weight)` with `weight` as ``\lambda``, ``\texttt{into} \mathrel{+}= \lambda \cdot \texttt{from}``; the
   default ``\lambda = 1`` the plain ``\oplus``). Carried on a Float-count variant
@@ -110,13 +111,21 @@ recorded in `ARCHITECTURE.md` §4 meanwhile.
   ``\lambda \cdot (\lambda' \cdot T) = (\lambda\lambda') \cdot T``, ``1 \cdot T = T`` — and distributes over ``\oplus``:
   ``\lambda \cdot (T \oplus T') = (\lambda \cdot T) \oplus (\lambda \cdot T')``; the weighted `merge!` is ``T \oplus (\lambda \cdot T')``.
   `scale!` preserves the *normalized* distribution: the mean and the uncorrected central moments are exact
-  invariants; only the total mass — and through it the Bessel-corrected variance — scales.
+  invariants. The squared weights obey the same three laws but not ``(\lambda + \lambda') \cdot T = (\lambda \cdot T) \oplus (\lambda' \cdot T)``,
+  which holds for the counts and power-sums alone: a sample of weight 2 is not two samples.
+- **Effective sample size** (`effective_sample_size`; `Histogram1D`). ``n_{\mathrm{eff}}(T) = (\sum_i \lambda_i)^2/\sum_i \lambda_i^2``
+  (Owen 2013), so ``n_{\mathrm{eff}}(\lambda \cdot T) = n_{\mathrm{eff}}(T)`` while merging ``J`` copies gives ``J n_{\mathrm{eff}}(T)``. It replaces ``n`` in
+  the bandwidths, the standard errors and Bessel's factor: for weights independent of the values,
+  ``\mathbb{E}[\hat\sigma_X^2] = \operatorname{Var}(X)(1 - 1/n_{\mathrm{eff}})`` exactly, so the corrected variance is unbiased. For a mixture,
+  ``n_{\mathrm{eff}} = (\sum_k \pi_k)^2/\sum_k (\pi_k^2/n(T_k))``; its standard error then counts the differences between the components'
+  means as sampling noise, and errs on the large side.
 - **Exponential forgetting.** for a non-stationary stream, `scale!(s, λ)` with ``0 < \lambda < 1`` before
-  folding the next block gives a geometrically down-weighted summary (effective window ``1/(1-\lambda)``);
+  folding the next block gives a geometrically down-weighted summary (a total weight of ``1/(1-\lambda)``
+  equal blocks, and ``(1+\lambda)/(1-\lambda)`` blocks of effective samples);
   the recovered mean is the exact ``\lambda``-weighted mean of the blocks.
-- **Caveat.** ``n(T) = \sum_k \pi_k`` (``\approx 1`` for a normalized law), so ``T``'s *default* bandwidth
-  reads ``n \approx 1``; pass an explicit ``h`` (or pre-scale the weights to a representative sample size).
-  An effective-sample-size rule (Kish ``(\sum_i \lambda_i)^2 / \sum_i \lambda_i^2``) is a recorded refinement.
+- **Caveat.** a `Histogram2D` does not store squared weights: its standard errors and its local bandwidth read the
+  total mass ``n(T) = \sum_k \pi_k`` as the sample size, so give them ``h`` and rescale the weights to a representative
+  sample size.
 - **Test.** `test/hyperstatistics.jl` — the cone laws (`scale!` homogeneity / distributivity, weighted
   merge ``=`` scale-then-merge, ``\lambda = 1`` ``=`` plain `merge!`, the Float-count guard); the
   discrete Gaussian-mixture oracle; the ``\chi^2``-superstatistics → Student-``\mathrm{t}`` oracle
@@ -124,7 +133,9 @@ recorded in `ARCHITECTURE.md` §4 meanwhile.
   Student-``\mathrm{t}_\nu`` marginal, recovered into the heavy tail); exact exponential forgetting; the
   `Histogram2D` cone with `conditional_mean` scale-invariance. `test/allocations.jl` (allocation-free
   `scale!` / weighted `merge!`); `test/gpu/suite.jl` (CPU-vs-GPU parity, incl. the atomic-float add of
-  Float-count `observe!`).
+  Float-count `observe!`). `test/weights.jl` — a weighted `observe!` equals a weighted merge of the batch alone; ``n_{\mathrm{eff}}``
+  against the raw weights, a mixture and forgetting; every bandwidth, standard error and corrected variance unmoved by
+  `scale!`; the corrected variance unbiased at ``n = 6``.
 
 ## The kernel-weighting atom & local-polynomial jet (`Kernels._kernel_weight`, `LocalPolynomial.local_fit`)
 
@@ -219,12 +230,13 @@ recorded in `ARCHITECTURE.md` §4 meanwhile.
 
 - **Estimand.** the standard error of the density estimator, ``\operatorname{SE}(x) = \sqrt{\operatorname{Var}\hat f_X(x)}`` with the finite-sample KDE variance ``\operatorname{Var}\hat f_X(x) \approx R(K) f_X(x)/(nh) - f_X(x)^2/n`` (Wand & Jones 1995).
 - **Estimator.** ``\sqrt{R(K) \hat f_X(x)/(nh) - \hat f_X(x)^2/n}`` from the recovered ``\hat f_X``, ``n``, ``h``, and ``R(K) = \int K^2`` (by quadrature) — the band ``\hat f_X(x) \pm 1.96 \operatorname{SE}(x)`` about ``\mathbb{E}\hat f_X``, covering ``f_X`` where the ``O(h^2)`` smoothing bias is small. It tracks the estimator's options: `adaptive` uses the local Abramson bandwidth ``h(x)`` in place of ``h``; `support` (Jones renormalization) uses the boundary-restricted roughness ``R_a(x) = \frac{1}{h}\int_{\text{support}} K((x-v)/h)^2\,\mathrm dv`` and divides by the squared in-support kernel mass ``a(x)^2``, inflating the variance near an edge; a parametric `start` leaves the leading variance unchanged (its ``\hat\theta`` uncertainty is an ``O(1/n)`` omission). `density_with_standard_error` returns the estimate and this band from one option specification (the `NamedTuple` ``(\texttt{value}, \texttt{standard\_error})``), so they describe the same estimator by construction. Degree 0/1 and a symmetric kernel (the asymmetric-kernel variance and degree ``\ge 2`` are coverage gaps).
+- **Weighted samples.** the same variance of a weighted mean (Owen 2013, eq. 9.9) with ``g = K_h(x - \cdot)``: ``\operatorname{Var}\hat f_X(x) \approx [R(K) \hat f_{\lambda^2}(x)/h - 2 \hat f_X(x) \hat f_{\lambda^2}(x) + \hat f_X(x)^2]/n_{\mathrm{eff}}``, with ``\hat f_{\lambda^2}`` the density estimate whose weights are ``\lambda_i^2``, formed at the bandwidth ``h`` under every option. Independent samples are assumed. Tested by the Monte-Carlo spread in `test/weights.jl`.
 - **Test.** `test/marginaldensity.jl` — the SE equals the two-term ``\sqrt{R(K)\hat f_X/(nh) - \hat f_X^2/n}`` exactly; a Monte-Carlo check (the predicted SE matches the empirical sampling standard deviation of ``\hat f_X(0)`` across independent datasets to ``20\%``); `adaptive` lowers the tail variance and `support` inflates the edge variance; `density_with_standard_error` matches the separate calls exactly; the 95\% band covers the ``\mathcal{N}(0,1)`` truth over ``\ge 75\%`` of the interior; vector / empty / error forms.
 
 ## Bandwidth selection (§4.5) — `bandwidth`
 
 - **Estimand.** the AMISE-optimal bandwidth (AMISE = asymptotic mean integrated squared error) ``h_{\mathrm{AMISE}}`` — asymptotically minimising ``\operatorname{MISE}(h) = \int \mathbb{E}[(\hat f_h(x) - f_X(x))^2]\,\mathrm{d}x`` (the AMISE is its leading-order large-``n`` expansion) for a kernel ``K`` and local-polynomial degree ``d`` — the asymptotically optimal smoothing scale, itself ``O(n^{-1/(2q+1)})`` (a finite-sample selector, not a fixed population constant).
-- **Estimator** (`rule = :normal`, the kernel- and degree-aware normal-reference). ``h = C(K,d) \hat\sigma_X n^{-1/(2q+1)}`` with bias order ``q = 2`` (degree 0/1) or ``q = 4`` (degree 2/3), and constant ``C(K,d) = [(R(K)/\mu_2(K)^2) 2^{q+1}\sqrt{\pi}/(2q-1)!!]^{1/(2q+1)}`` at degree 0/1; at degree 2/3 the canonical factor ``R(K)/\mu_2(K)^2`` is replaced by its fourth-order equivalent-kernel analog ``(4!^2/8) R(K_{(4)})/\mu_4(K_{(4)})^2`` with ``K_{(4)}(u) = K(u) (\mu_4(K) - u^2 \mu_2(K))/(\mu_0(K) \mu_4(K) - \mu_2(K)^2)`` (Loader 1996); here ``R(K) = \int K^2`` and ``\mu_p(K) = \int u^p K(u)\,\mathrm{d}u`` (by quadrature). ``\hat\sigma_X`` and ``n`` are read from the one summary.
+- **Estimator** (`rule = :normal`, the kernel- and degree-aware normal-reference). ``h = C(K,d) \hat\sigma_X n^{-1/(2q+1)}`` with bias order ``q = 2`` (degree 0/1) or ``q = 4`` (degree 2/3), and constant ``C(K,d) = [(R(K)/\mu_2(K)^2) 2^{q+1}\sqrt{\pi}/(2q-1)!!]^{1/(2q+1)}`` at degree 0/1; at degree 2/3 the canonical factor ``R(K)/\mu_2(K)^2`` is replaced by its fourth-order equivalent-kernel analog ``(4!^2/8) R(K_{(4)})/\mu_4(K_{(4)})^2`` with ``K_{(4)}(u) = K(u) (\mu_4(K) - u^2 \mu_2(K))/(\mu_0(K) \mu_4(K) - \mu_2(K)^2)`` (Loader 1996); here ``R(K) = \int K^2`` and ``\mu_p(K) = \int u^p K(u)\,\mathrm{d}u`` (by quadrature). ``\hat\sigma_X`` and ``n`` are read from the one summary. Under every rule weighted samples enter as ``n_{\mathrm{eff}}`` equally weighted ones, the counts rescaled to that total: the variance term of the MISE is ``R(K)/(n_{\mathrm{eff}} h)`` (for the `:aic` penalty and the `:plugin` variance constant this needs weights unrelated to the values).
 - **Estimator** (`rule = :sj`, the data-driven Sheather–Jones plug-in; degree 0/1). The curvature ``\psi_4 = R(f_X'')`` and its ``\psi_6`` pilot are estimated from the bin counts, ``\hat\psi_r(\tilde h) = (n^2 \tilde h^{r+1})^{-1}\sum_{j,j'} n_j n_{j'} \varphi^{(r)}((c_j - c_{j'})/\tilde h)`` (Gaussian ``\varphi``, the ``n`` self-pairs removed), and the solve-the-equation bandwidth (Sheather & Jones 1991) is the root of ``h = [R(\varphi)/(\mu_2(\varphi)^2 \hat\psi_4(\tilde h) n)]^{1/5}``, the pilot ``\tilde h`` proportional to ``h^{5/7}``; the eval kernel then multiplies by the canonical-bandwidth ratio ``\delta(K)/\delta(\varphi)`` with ``\delta(K) = [R(K)/\mu_2(K)^2]^{1/5}``. Both functionals are reductions of the bin counts, hence mergeable; degree ``\ge 2`` is a recorded coverage gap. The improved variant (`rule = :isj`; Botev, Grotowski & Kroese 2010) instead reads ``\|f_X^{(r)}\|^2`` off the DCT of the bin counts and solves the AMISE fixed-point equation for ``h^2`` — also a mergeable functional of the counts, and robust on strongly multimodal data.
 - **Estimator** (`rule = :aic`, the fit-based information criterion; degree 0/1). Minimise ``\operatorname{AIC}(h) = -2\sum_j n_j\log\hat f_h(c_j) + 2\operatorname{df}(h)`` of the binned Gaussian KDE over a log-spaced ``h``-grid, with the effective degrees of freedom ``\operatorname{df}(h) = (\varphi(0)/h)\sum_j n_j/(n\hat f_h(c_j))`` — the kernel smoother's self-influence trace (``\varphi`` the Gaussian); both terms diverge as ``h\to0``, giving a stable interior optimum. Mergeable (a functional of the counts); the eval kernel multiplies by ``\delta(K)/\delta(\varphi)``. The leave-one-out cross-validation selectors (likelihood-CV, least-squares LSCV) are a recorded coverage gap — binning ties drive their objective to ``h\to0``.
 - **Estimator** (`rule = :plugin`, the asymmetric-kernel Chen plug-in; `gamma_kernel` / `beta_kernel`). The gamma / beta estimators take a scale ``b`` (rate ``n^{-2/5}``), not ``h``; their AMISE (Chen 1999, 2000; the bias-reduced estimator) is ``A b^2 + V b^{-1/2}/n`` with ``A = \tfrac{1}{4}\int w^2 (f_X'')^2``, ``V = (2\sqrt\pi)^{-1}\mathbb{E}[w(X)^{-1/2}]`` and local-scale weight ``w(x) = x`` (gamma) or ``x(1-x)`` (beta), giving ``b^\star = [\mathbb{E}[w(X)^{-1/2}]/(2\sqrt\pi n\int w^2 (f_X'')^2)]^{2/5}``. ``\mathbb{E}[w(X)^{-1/2}]`` is an exact count moment; the curvature ``\int w^2 (f_X'')^2`` is a grid quadrature of the pilot KDE's ``\hat f''_{\tilde h}`` (pilot ``\tilde h = 1.3 \min(\hat\sigma_X, \operatorname{IQR}/1.349) n^{-1/9}`` on a robust scale, the variance inflation ``R(\varphi'') \mathbb{E}[w^2]/(n \tilde h^5)`` removed), which — unlike the integration-by-parts ``\psi_4`` U-statistic — stays valid where ``f_X(0) > 0`` (the ``w \to 0`` boundary weight suppresses the pilot's edge leakage). A deterministic functional of the counts (mergeable). The symmetric `:sj` / `:isj` / `:aic` do not apply; a fully data-adaptive curvature pilot is a recorded refinement.
@@ -456,12 +468,16 @@ recorded in `ARCHITECTURE.md` §4 meanwhile.
   is separate and not included. The paired `expectation_with_standard_error` returns this error with the
   estimate ``\widehat{\mathbb{E}}[g]`` from one shared quadrature pass (the
   ``(\texttt{value}, \texttt{standard\_error})`` `NamedTuple`).
+- **Weighted samples.** ``\operatorname{SE}^2 = \sum_i \lambda_i^2 (g(X_i) - \widehat{\mathbb{E}}[g])^2/(\sum_i \lambda_i)^2`` (Owen 2013, eq. 9.9),
+  with ``\lambda_i^2`` read as ``\lambda_i`` times its bin's ratio of squared weights to weights: exact when the weights are equal within
+  a bin. Independent samples are assumed.
 - **Consistency claim.** for ``g = \mathrm{identity}`` it is exactly ``\sqrt{\hat\mu_2/n}`` (``\sqrt{\hat\mu_2}`` the uncorrected
   standard deviation); in general the plug-in ``\widehat{\operatorname{Var}(g(X))}`` is consistent as
   ``\Delta \to 0``.
 - **Test.** `test/expectations.jl` — ``\operatorname{SE}(\mathrm{identity}) = \sqrt{\hat\mu_2/n}``
   to ``10^{-10}``; ``\operatorname{SE}(\cos)`` matches the raw empirical ``\sqrt{\operatorname{Var}(\cos X)/n}``;
-  positivity; empty ``\Rightarrow`` `NaN`.
+  positivity; empty ``\Rightarrow`` `NaN`. `test/weights.jl` — the Monte-Carlo spread of a weighted mean, for weights unrelated to,
+  growing with, and falling with the value.
 
 ## Power-sum quadrature — pushforward density (§4.B) — `pushforward_density`
 

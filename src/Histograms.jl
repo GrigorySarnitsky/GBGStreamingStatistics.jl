@@ -10,7 +10,7 @@ using ..Accumulators: AbstractAccumulator
 using KernelAbstractions: @kernel, @index, @Const, get_backend, synchronize
 import Atomix
 
-export Histogram1D, Histogram2D, observe_pairs!, scale!, write_histogram, read_histogram
+export Histogram1D, Histogram2D, observe_pairs!, scale!, effective_sample_size, write_histogram, read_histogram
 
 
 """
@@ -39,9 +39,11 @@ The default `order = 4` recovers the central moments up to ``\\hat\\mu_4``; an e
 Counts are `UInt64` by default (summaries add) and power-sums are accumulated in `accumulator_type`
 (`Float64` by default) regardless of the input element type — *accumulate wider than the data*. Set
 `count_type = Float64` for the Float-count variant that [`scale!`](@ref GBGStreamingStatistics.Accumulators.scale!)
-and weighted [`merge!`](@ref Base.merge!) require — the convex cone (summaries add and scale) that
+and weighted accumulation or
+[`merge!`](@ref Base.merge!) require — the convex cone (summaries add and scale) that
 post-hoc re-weighting of a family of summaries (hyperstatistics) and down-weighting old data
-(exponential forgetting) need (a fractional weighted count is not an integer).
+(exponential forgetting) need (a fractional weighted count is not an integer). Each bin then also carries the sum of its samples'
+squared weights, for the [`effective_sample_size`](@ref GBGStreamingStatistics.Histograms.effective_sample_size).
 
 Samples outside ``[\\texttt{lower}, \\texttt{upper})``, and NaNs, are skipped.
 
@@ -58,9 +60,9 @@ Samples outside ``[\\texttt{lower}, \\texttt{upper})``, and NaNs, are skipped.
   variant.
 
 
-A freshly constructed summary is empty: `counts` and `powersums` are all zeros (the `merge!`
-identity), and you `observe!` data into it; `merge!` adds `counts` and `powersums` elementwise, so
-same-binning summaries combine by adding these two arrays. The recovered moments are
+A freshly constructed summary is empty: its arrays are all zeros (the `merge!`
+identity), and you `observe!` data into it; `merge!` adds them elementwise, so
+same-binning summaries combine by adding their arrays. The recovered moments are
 read out with [`central_moment`](@ref GBGStreamingStatistics.Expectations.central_moment) and, for the
 first two, the `Statistics` extensions `mean`, `var`, and `std`.
 
@@ -79,20 +81,22 @@ julia> # the four in-range samples counted
 # Fields
 
 The fields hold the summary's whole internal state, distinct from the constructor arguments (`scale`
-is derived, `counts` and `powersums` allocated); each is reachable by dot (`summary.lower`,
+is derived, the arrays allocated); each is reachable by dot (`summary.lower`,
 `summary.scale`, `summary.counts`, …), for serialization, inspection, or building one by hand:
 - `lower`, `upper` — the range edges (`upper` exceeds `lower`).
 - `scale` — the precomputed binning factor `nbins / (upper - lower)`, stored (not recomputed) so that
   the binning map is a single multiply.
 - `counts` — per-bin counts, length `nbins` (`UInt64`, or `count_type`; `nbins == length(counts)`).
 - `powersums` — per-bin power-sums, ``\\texttt{order} \\times \\texttt{nbins}`` (row ``p`` is ``S_p``; `order == size(powersums, 1)`).
+- `squared_weights` — per-bin sums of squared weights, length `nbins`; `nothing` for integer counts.
 """
-struct Histogram1D{T<:AbstractFloat,C<:AbstractVector,M<:AbstractMatrix} <: AbstractAccumulator
+struct Histogram1D{T<:AbstractFloat,C<:AbstractVector,M<:AbstractMatrix,W<:Union{Nothing,AbstractVector}} <: AbstractAccumulator
   lower::T          # lower edge of the binned range
   upper::T          # upper edge of the binned range
   scale::T       # nbins / (upper − lower); bin of x is floor((x − lower)·scale) + 1
-  counts::C      # length nbins, per-bin integer counts (UInt64)
+  counts::C      # length nbins, per-bin counts: integers (UInt64), or sums of weights (Float64)
   powersums::M   # order × nbins, per-bin power-sums S_1 … S_order about the bin center
+  squared_weights::W   # length nbins, per-bin sums of squared weights; `nothing` for integer counts, whose weights are all 1
 end
 
 
@@ -111,6 +115,11 @@ end
 
 _zeroed(array_family, ::Type{S}, shape::Dims) where {S} =
   fill!(Base.typename(array_family).wrapper{S}(undef, shape), zero(S))
+
+
+# Integer counts admit no weight but 1, so their squared weights sum to the counts and are not stored.
+_zeroed_squared_weights(array_family, ::Type{N}, nbins) where {N<:AbstractFloat} = _zeroed(array_family, N, (nbins,))
+_zeroed_squared_weights(array_family, ::Type{N}, nbins) where {N<:Real} = nothing
 
 
 # The backend a batch lives on, or `nothing` when it has none KernelAbstractions can name (a range, a
@@ -154,7 +163,8 @@ function _histogram1d(array_family::Type{<:AbstractArray}, lower::Real, upper::R
   scale = oftype(lowerT, nbins) / (upperT - lowerT)
   counts = _zeroed(array_family, count_type, (nbins,))
   powersums = _zeroed(array_family, accumulator_type, (order, nbins))
-  return Histogram1D(lowerT, upperT, scale, counts, powersums)
+  squared_weights = _zeroed_squared_weights(array_family, count_type, nbins)
+  return Histogram1D(lowerT, upperT, scale, counts, powersums, squared_weights)
 end
 
 
@@ -162,6 +172,50 @@ _nbins(summary::Histogram1D) = length(summary.counts)
 _order(summary::Histogram1D) = size(summary.powersums, 1)
 _bincenter(summary::Histogram1D, i::Integer) = summary.lower + (oftype(summary.lower, i) - oftype(summary.lower, 0.5)) / summary.scale
 _total(summary::Histogram1D) = sum(summary.counts)
+
+# The per-bin sums of squared weights, whichever way the summary holds them.
+_squared_weights(summary::Histogram1D) = summary.squared_weights === nothing ? summary.counts : summary.squared_weights
+
+
+"""
+    effective_sample_size(summary::Histogram1D) -> n_eff
+
+The effective sample size of the samples in `summary`, whose weights are ``\\lambda_i``, is (Owen 2013)
+
+```math
+n_{\\mathrm{eff}} = \\frac{\\bigl(\\sum_i \\lambda_i\\bigr)^2}{\\sum_i \\lambda_i^2} .
+```
+
+It is the number of equally weighted samples whose average has the same variance, for independent values of
+common mean and variance and weights that do not depend on them. It equals the sample count ``n`` when the
+weights are equal, and a common factor of the weights cancels, so
+[`scale!`](@ref GBGStreamingStatistics.Accumulators.scale!) leaves it unchanged. The automatic bandwidths, the
+standard errors and the corrected `var` and `std` use it as the number of samples; weighting is described under
+[`observe!`](@ref GBGStreamingStatistics.Accumulators.observe!). It does not account for correlation between
+samples. It is a finite-sample quantity with no population estimand: an empty summary gives `0`, and one whose
+squared weights are unknown (see [`read_histogram`](@ref GBGStreamingStatistics.Histograms.read_histogram)) `NaN`.
+
+The argument is `summary`, the [`Histogram1D`](@ref GBGStreamingStatistics.Histograms.Histogram1D) of the samples.
+
+```jldoctest
+julia> summary = Histogram1D(-5.0, 5.0, 1000; count_type = Float64);
+
+julia> observe!(summary, [0.3, -1.2]; weight = 1.0);
+
+julia> observe!(summary, [0.7]; weight = 2.0);
+
+julia> # (1 + 1 + 2)^2 / (1 + 1 + 4)
+       round(effective_sample_size(summary); digits = 3)
+2.667
+```
+
+Reference: A. B. Owen (2013), [*Monte Carlo Theory, Methods and Examples*](https://artowen.su.domains/mc/) (no DOI), ch. 9.
+"""
+function effective_sample_size(summary::Histogram1D)
+  total = float(_total(summary))
+  (summary.squared_weights === nothing || iszero(total)) && return total   # every weight is 1, or no sample yet
+  return total^2 / sum(summary.squared_weights)
+end
 
 
 # A summary array on the host, for the readouts' scalar loops: a CPU `Array` is returned as it is (`Array(a)`
@@ -185,10 +239,20 @@ _host(a::AbstractArray) = Array(a)
 @inline _bin(t) = unsafe_trunc(Int, t) + 1
 
 
-# The portable scatter-add: one work-item per sample atomically accumulates the count and the
-# per-bin power-sums about the bin center, directly into the preallocated summary. Runs on CPU and
-# any GPU backend (KernelAbstractions + Atomix). Out-of-range samples are skipped.
-@kernel function _scatter1d!(counts, powersums, @Const(samples), lower, scale, nbins, order)
+# The bin's squared weights, or nothing to add when the counts already hold them. `@inbounds` is written here,
+# not inherited: a bounds check would compile an exception path into the device kernel.
+@inline _add_squared_weight!(::Nothing, i, λ) = nothing
+@inline function _add_squared_weight!(squared_weights, i, λ)
+  @inbounds Atomix.@atomic squared_weights[i] += λ * λ
+  return nothing
+end
+
+
+# The portable scatter-add: one work-item per sample atomically accumulates the count, the per-bin
+# power-sums about the bin center and the squared weight, directly into the preallocated summary. Runs on
+# CPU and any GPU backend (KernelAbstractions + Atomix). Out-of-range samples are skipped. The weight λ has
+# the counts' element type, so an integer-count summary multiplies by an integer 1, which is exact.
+@kernel function _scatter1d!(counts, powersums, squared_weights, @Const(samples), λ, lower, scale, nbins, order)
   s = @index(Global, Linear)
   if s ≤ length(samples)
     @inbounds begin
@@ -196,11 +260,12 @@ _host(a::AbstractArray) = Array(a)
       t = (x - lower) * scale
       if 0 ≤ t < nbins
         i = _bin(t)
-        Atomix.@atomic counts[i] += one(eltype(counts))
+        Atomix.@atomic counts[i] += λ
+        _add_squared_weight!(squared_weights, i, λ)
         center = lower + (oftype(lower, i) - oftype(lower, 0.5)) / scale
         dx = x - center
         base = (i - 1) * order
-        dxp = dx
+        dxp = λ * dx
         for p in 1:order
           Atomix.@atomic powersums[base + p] += dxp
           dxp = dxp * dx
@@ -211,24 +276,36 @@ _host(a::AbstractArray) = Array(a)
 end
 
 
-function observe!(summary::Histogram1D, batch)
+# The weight in the counts' element type, refused where it cannot be one.
+function _checked_weight(summary::Histogram1D, weight)
+  (isfinite(weight) && weight ≥ 0) ||
+    throw(ArgumentError("observe!: the weight must be finite and nonnegative (got weight = $weight)"))
+  isone(weight) || _require_float_counts(summary, "a weighted observe!")
+  return convert(eltype(summary.counts), weight)
+end
+
+
+function observe!(summary::Histogram1D, batch; weight::Real = 1)
+  λ = _checked_weight(summary, weight)
   _check_same_backend(summary, batch, "observe!")
   backend = get_backend(summary.counts)
-  _scatter1d!(backend)(summary.counts, summary.powersums, batch, summary.lower, summary.scale,
-                       _nbins(summary), _order(summary); ndrange = length(batch))
+  _scatter1d!(backend)(summary.counts, summary.powersums, summary.squared_weights, batch, λ, summary.lower,
+                       summary.scale, _nbins(summary), _order(summary); ndrange = length(batch))
   synchronize(backend)
   return summary
 end
 
 
 # Scalar fold — a direct host update (scalar-indexes the summary, so host arrays only; batch on GPU).
-function observe!(summary::Histogram1D, batch::Real)
+function observe!(summary::Histogram1D, batch::Real; weight::Real = 1)
+  λ = _checked_weight(summary, weight)
   t = (batch - summary.lower) * summary.scale
   (0 ≤ t < _nbins(summary)) || return summary
   i = _bin(t)
-  @inbounds summary.counts[i] += one(eltype(summary.counts))
+  @inbounds summary.counts[i] += λ
+  _add_squared_weight!(summary.squared_weights, i, λ)
   dx = batch - _bincenter(summary, i)
-  dxp = dx
+  dxp = λ * dx
   @inbounds for p in 1:_order(summary)
     summary.powersums[p, i] += dxp
     dxp *= dx
@@ -252,24 +329,33 @@ function merge!(into::Histogram1D, from::Histogram1D; weight = 1)
   _compatible(into, from) ||
     throw(ArgumentError("merge!: histograms must share lower, upper, bin count, and order"))
   _check_same_backend(into, from.counts, "merge!")
+  # an integer-count `into` has nowhere to keep `from`'s squared weights, and would silently drop them
+  eltype(from.counts) <: AbstractFloat && _require_float_counts(into, "merging a Float-count summary")
   if isone(weight)
     into.counts .+= from.counts          # counts and power-sums add (same binning ⇒ same centers)
     into.powersums .+= from.powersums
+    _merge_squared_weights!(into.squared_weights, _squared_weights(from), 1)
   else
     _require_float_counts(into, "a weighted merge!")
-    into.counts .+= weight .* from.counts          # the cone: into += weight·from
+    into.counts .+= weight .* from.counts          # into += weight·from
     into.powersums .+= weight .* from.powersums
+    _merge_squared_weights!(into.squared_weights, _squared_weights(from), weight^2)
   end
   return into
 end
 
+_merge_squared_weights!(::Nothing, from, factor) = nothing
+_merge_squared_weights!(into, from, factor) = (into .+= factor .* from; nothing)
 
-# The cone scalar action: reweight every count and power-sum by `weight` in place (hyperstatistics /
-# exponential forgetting). Float counts only — an integer count cannot hold a fractional weight·n.
+
+# The scalar action: every sample's weight is multiplied by `weight` in place (hyperstatistics / exponential
+# forgetting), so the counts and power-sums scale by it and the squared weights by its square, which leaves
+# the effective sample size unchanged. Float counts only — an integer cannot hold a fractional weight·n.
 function scale!(summary::Histogram1D, weight)
   _require_float_counts(summary, "scale!")
   summary.counts .*= weight
   summary.powersums .*= weight
+  summary.squared_weights .*= weight^2
   return summary
 end
 
@@ -504,15 +590,15 @@ end
 """
     write_histogram(parent, name, summary)
 
-Persist a `Histogram1D` or `Histogram2D` `summary` as a new HDF5 group `name` under `parent` (an open
-HDF5 `File` or `Group`), returning that group. The fixed-size summary is the durable artifact of the streaming
+Persist a `Histogram1D` or `Histogram2D` `summary` as a new HDF5 group `name` under `parent`, returning that group. The fixed-size summary is the durable artifact of the streaming
 design, so this is how you checkpoint it, resume from it, or combine summaries stored
 across runs; the reload is exact.
 
-The group is self-describing: the arrays become datasets (`counts`, `powersums`) and the scalar
+The group is self-describing: the arrays become datasets (`counts`, `powersums`, and
+`squared_weights` with Float counts) and the scalar
 parameters become attributes (`type` and `version`; `lower`, `upper`, `nbins` and `order` for a
-`Histogram1D`; `xlower`, `xupper`, `nx`, `ylower`, `yupper`, `ny` and `lag` for a `Histogram2D`), so any
-HDF5 tool can read it. Device (GPU) arrays are copied to the host on write, and the count element
+`Histogram1D`; `xlower`, `xupper`, `nx`, `ylower`, `yupper`, `ny` and `lag` for a `Histogram2D`), readable
+by any HDF5 tool. Device (GPU) arrays are copied to the host on write, and the count element
 type is preserved, so the `count_type = Float64` cone variant round-trips. The sugar `parent[name] = summary`
 is equivalent.
 
@@ -537,6 +623,10 @@ under `parent` (an open HDF5 `File` or `Group`), dispatching on the stored `type
 `Histogram1D` or a `Histogram2D`. The reload is exact — counts, power-sums, range, element types, and
 (for a `Histogram2D`) the lag are recovered bit-for-bit, and the result `merge!`s with other summaries of
 the same shape.
+
+A Float-count `Histogram1D` written before version 0.2 lacks the squared weights, which cannot be recovered: its
+standard errors and corrected `var` and `std` are `NaN`, and
+[`bandwidth`](@ref GBGStreamingStatistics.Bandwidth.bandwidth) throws.
 
 The reconstructed summary is a host (CPU) object regardless of where the written one lived; move it to a
 device afterward if needed. A package extension provides this method; it is available only when `HDF5`

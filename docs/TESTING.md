@@ -58,7 +58,9 @@ analytic round-trips: estimators are checked against distributions with closed f
   (`test/mergeability.jl` for `Histogram1D`, `test/histograms2d.jl` for `Histogram2D`). The cone laws
   that extend the monoid (`scale!` homogeneity and distributivity, the weighted `merge!` as
   scale-then-merge, ``\lambda = 1`` (`weight = 1`) ``=`` plain `merge!`, the Float-count guard) are tested
-  alongside the hyperstatistics oracles in `test/hyperstatistics.jl`. Every post-hoc
+  alongside the hyperstatistics oracles in `test/hyperstatistics.jl`. Weighted samples have their own file,
+  `test/weights.jl`: every readout's invariance under `scale!`, the Monte-Carlo calibration of the standard errors for
+  weights that do and do not depend on the value, and each bandwidth selector on weighted and on ``n_{\mathrm{eff}}`` unweighted samples. Every post-hoc
   estimator is then re-checked to be a deterministic functional of the merged summary — uniformly, through
   the `check_point_estimator` battery (see *The estimator contract*) for the query-point estimators, and a
   dedicated check for the `bandwidth` selectors and the `density` start.
@@ -158,8 +160,8 @@ laws), for both the estimates and their standard errors.
 **HDF5 persistence (`test/hdf5.jl`).** The weak-dependency extension round-trips a summary through an HDF5
 group: the reload is bit-exact for a `Histogram1D`, the `count_type = Float64` cone variant (element type
 preserved), and a lagged `Histogram2D` (fields, element types, array shapes); estimators (`density`,
-`mean`) are identical after reload; the reload is still mergeable (merging into it matches merging into the
-original); the attributes are readable as plain HDF5 (self-describing); and the error paths throw
+`mean`) are identical after reload; the reload is still mergeable; the attributes are readable as plain HDF5 (self-describing); missing squared weights
+read as unknown; and the error paths throw
 (a dataset instead of a group, a missing name, a group with no histogram type tag).
 
 ## Coverage matrix
@@ -186,6 +188,7 @@ The summaries and the selector carry a different contract:
 | `Histogram1D` (`observe!` / `merge!`) | Gaussian moments ``\mu_2(X)``–``\mu_6(X)`` | yes | yes | yes |
 | `Histogram2D` (`observe_pairs!` / `merge!`) | indep-Gaussian marginals + covariance | yes | yes | yes |
 | cone (`scale!` / weighted `merge!`) | ``\chi^2``-superstatistics → Student ``\mathrm{t}_\nu``, Gaussian mixture | cone laws | yes | yes |
+| weighted `observe!` / `effective_sample_size` | raw weighted moments and ``(\sum_i \lambda_i)^2/\sum_i \lambda_i^2`` | yes | yes | yes |
 | `bandwidth(::Histogram1D)` (`:normal` / `:sj` / `:isj` / `:aic` / `:plugin`) | Silverman / ``\delta(K)`` / bimodal / ISE gain | yes | n/a | via summary |
 | `LocalPolynomial.local_fit` (the jet primitive) | exact jet (value / slope / curvature) on a polynomial mean | n/a | n/a | via summary |
 
@@ -232,7 +235,7 @@ The per-module files are `accumulators.jl`, `histograms.jl`, `histograms2d.jl`, 
 `localpolynomial.jl`, `marginaldensity.jl`, `density_convergence.jl`, `bandwidth.jl`, `localbandwidth.jl`,
 `conditionalexpectations.jl`, `conditionaldensity.jl`, `conditional_convergence.jl`, `expectations.jl`;
 the cross-cutting files are `oracles.jl` (the Gaussian / OU end-to-end oracles), `mergeability.jl`,
-`hyperstatistics.jl` (the cone laws and the superstatistics / forgetting oracles), `allocations.jl`,
+`hyperstatistics.jl` (the cone laws, superstatistics and forgetting), `weights.jl` (weighted samples), `allocations.jl`,
 `method_parity.jl`, `oracle_registry.jl`, `public_surface.jl` (the three declared contracts above),
 `testoracles.jl` (the shared `TestOracles` analytic library — the closed forms), and
 `testcontracts.jl` (the `TestContracts` universal-contract battery — `check_point_estimator`). `aqua.jl`
