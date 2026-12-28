@@ -3,7 +3,7 @@ unit,words,longest_paragraph,admonitions
 "ARCHITECTURE.md § 0. Provenance",83,53,0
 "ARCHITECTURE.md § 1. Purpose and scope",247,74,0
 "ARCHITECTURE.md § 10. Open questions",322,321,0
-"ARCHITECTURE.md § 11. Decision log",4035,595,0
+"ARCHITECTURE.md § 11. Decision log",4227,595,0
 "ARCHITECTURE.md § 2. The central principle: the architecture follows establish",50,50,0
 "ARCHITECTURE.md § 3. The accumulated summary — the universal lower half",1040,480,0
 "ARCHITECTURE.md § 4. Estimand families (estimators — the exportable upper half",101,101,0
@@ -29,7 +29,7 @@ unit,words,longest_paragraph,admonitions
 "ARCHITECTURE.md § Estimand families (the operation taxonomy)",115,87,0
 "ARCHITECTURE.md § GBGStreamingStatistics — Architecture and Rationale",75,74,0
 "ARCHITECTURE.md § Naming conventions",86,82,0
-"ARCHITECTURE.md § References",828,782,0
+"ARCHITECTURE.md § References",944,898,0
 "ARCHITECTURE.md § The algebra of measures — a structural lens",425,147,0
 "ARCHITECTURE.md § The histogram is the summary; the ECF is deferred (likely ne",229,147,0
 "ARCHITECTURE.md § The spine: empirical measure → summary → post-hoc-smoothed e",79,79,0
@@ -79,9 +79,9 @@ unit,words,longest_paragraph,admonitions
 "FORMALIZATION.md § Asymmetric kernels (§4.1) — `density`'s `gamma_kernel` / `be",166,166,0
 "FORMALIZATION.md § Bandwidth selection (§4.5) — `bandwidth`",698,698,0
 "FORMALIZATION.md § Conditional & transition density (§4.3) — `conditional_densi",325,257,0
-"FORMALIZATION.md § Conditional density standard error (§4.3) — `conditional_den",240,240,0
+"FORMALIZATION.md § Conditional density standard error (§4.3) — `conditional_den",259,259,0
 "FORMALIZATION.md § Conditional expectation of a functional (§4.2) — `conditiona",153,153,0
-"FORMALIZATION.md § Conditional expectation standard error (§4.2) — `conditional",284,284,0
+"FORMALIZATION.md § Conditional expectation standard error (§4.2) — `conditional",331,331,0
 "FORMALIZATION.md § Conditional pushforward density (§4.2) — `conditional_pushfo",174,174,0
 "FORMALIZATION.md § Conditional variance (§4.2) — `conditional_variance`",299,299,0
 "FORMALIZATION.md § Formalization",196,70,0
@@ -90,11 +90,11 @@ unit,words,longest_paragraph,admonitions
 "FORMALIZATION.md § Marginal density (§4.1) — `density`",218,218,0
 "FORMALIZATION.md § Parametric start & normalization (§4.1) — `density`'s `start",302,302,0
 "FORMALIZATION.md § Per-bin power-sums about the bin center (`Histograms`, the s",412,160,0
-"FORMALIZATION.md § Pointwise standard error (§4.1) — `density_standard_error`, ",243,243,0
+"FORMALIZATION.md § Pointwise standard error (§4.1) — `density_standard_error`, ",257,257,0
 "FORMALIZATION.md § Power-sum quadrature — expectation of a functional (§4.B) — ",166,166,0
 "FORMALIZATION.md § Power-sum quadrature — pushforward density (§4.B) — `pushfor",157,157,0
 "FORMALIZATION.md § Power-sum quadrature — sampling standard error (§4.B) — `exp",154,154,0
-"FORMALIZATION.md § Response-aware local bandwidth (§4.5) — `bandwidth(::Histogr",221,197,0
+"FORMALIZATION.md § Response-aware local bandwidth (§4.5) — `bandwidth(::Histogr",270,246,0
 "FORMALIZATION.md § The cone — `scale!`, weighted `merge!`, hyperstatistics (§10",518,412,0
 "FORMALIZATION.md § The kernel-weighting atom & local-polynomial jet (`Kernels._",318,318,0
 "GBGStreamingStatistics.jl :: GBGStreamingStatistics",158,74,0
@@ -134,7 +134,7 @@ unit,words,longest_paragraph,admonitions
 "TESTING.md § Coverage matrix",744,389,0
 "TESTING.md § Declared harness contracts",186,148,0
 "TESTING.md § Layers",899,899,0
-"TESTING.md § Layout",280,153,1
+"TESTING.md § Layout",288,153,1
 "TESTING.md § Testing",25,25,0
 "TESTING.md § The estimator contract",85,71,0
 "TESTING.md § The estimator contract / item 1",11,11,0

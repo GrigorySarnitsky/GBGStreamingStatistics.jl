@@ -21,6 +21,7 @@ module OraclesTests;            include("oracles.jl");            end
 module MergeabilityTests;       include("mergeability.jl");       end
 module HyperstatisticsTests;    include("hyperstatistics.jl");    end
 module WeightsTests;            include("weights.jl");            end
+module ExactVarianceTests;     include("exact_variance.jl");     end
 module AllocationsTests;        include("allocations.jl");        end
 module InferenceTests;          include("inference.jl");          end
 module MethodParityTests;       include("method_parity.jl");      end

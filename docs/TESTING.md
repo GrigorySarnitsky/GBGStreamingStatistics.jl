@@ -235,7 +235,8 @@ The per-module files are `accumulators.jl`, `histograms.jl`, `histograms2d.jl`, 
 `localpolynomial.jl`, `marginaldensity.jl`, `density_convergence.jl`, `bandwidth.jl`, `localbandwidth.jl`,
 `conditionalexpectations.jl`, `conditionaldensity.jl`, `conditional_convergence.jl`, `expectations.jl`;
 the cross-cutting files are `oracles.jl` (the Gaussian / OU end-to-end oracles), `mergeability.jl`,
-`hyperstatistics.jl` (the cone laws, superstatistics and forgetting), `weights.jl` (weighted samples), `allocations.jl`,
+`hyperstatistics.jl` (the cone laws, superstatistics and forgetting), `weights.jl` (weighted samples),
+`exact_variance.jl` (the weighted standard errors and local bandwidth against exact variances and a direct search), `allocations.jl`,
 `method_parity.jl`, `oracle_registry.jl`, `public_surface.jl` (the three declared contracts above),
 `testoracles.jl` (the shared `TestOracles` analytic library — the closed forms), and
 `testcontracts.jl` (the `TestContracts` universal-contract battery — `check_point_estimator`). `aqua.jl`

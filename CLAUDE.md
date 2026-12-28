@@ -568,7 +568,8 @@ Mechanical bar:
     bandwidths, the corrected `var` / `std` and the standard errors read ``n_{\mathrm{eff}} = (\sum_i \lambda_i)^2/\sum_i \lambda_i^2`` and
     the per-bin squared weights, never the total count, so the unit of the weights changes nothing. The conditional readers reduce a `Histogram2D` a second time with squared
     weights (`_squared_weight_summary`) for their standard errors and local bandwidth. Correlation between
-    samples is not corrected; the `observe!` docstring says how to account for it. Tested in `test/weights.jl`.
+    samples is not corrected; the `observe!` docstring says how to account for it. Tested in `test/weights.jl` and, against exact
+    variances, `test/exact_variance.jl`.
 
 **Next, in dependency order:**
 

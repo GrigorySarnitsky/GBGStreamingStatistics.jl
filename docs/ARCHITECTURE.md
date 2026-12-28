@@ -992,14 +992,23 @@ intentional).
   `observe_pairs!(…; weight)` and the per-cell sums of squared weights, with the algebra, refusal and file rules of
   `Histogram1D`; the estimates themselves are unchanged. A conditional estimate is a weighted mean over the pairs near ``x``, so its variance is the sum
   of their squared effective weights times their squared deviations, the least-squares variance of Calonico, Cattaneo & Farrell (2019,
-  §2.2). The readers form it by reducing the summary a second time with ``\lambda_i^2`` in place of ``\lambda_i``; that step,
-  its form for the densities and the local bandwidth's count of samples near ``x`` are derived here, not taken from
-  a source. The alternative, one ``n_{\mathrm{eff}}`` for the whole summary, was simulated and rejected: with weights
+  §2.2). For weights that depend on ``X`` the variance is that of Einbeck & Augustin (2009, eq. 2.4). For survey weights the local
+  bandwidth is published with one factor for the whole sample, ``n/n_{\mathrm{eff}}`` in our notation (Harms & Duchesne 2010, eq. 13), and the
+  marginal density's error with the squared weights summed near the point (Buskirk & Lohr 2005, §4.2).
+  Three steps are this package's own: the weighted form of the conditional density's error, which applies the variance of a
+  ratio (Hyndman, Bashtannyk & Grunwald 1996, eq. 7.5); the bandwidth's factor taken near each ``x``; and the
+  sums of ``\lambda_i^2`` within a cell read off its totals. They were derived twice, independently, and
+  `test/exact_variance.jl` holds them against variances integrated from their definition and a direct search for the
+  best bandwidth. For weights depending on ``X``, on ``Y`` and on both, the standard errors were within 1.2% of the exact ones at ``h = 0.05``, but up to 24%
+  off at ``h = 0.2``; the bandwidth was within 1% for ``n = 10^{12}`` and 8% for ``10^8``.
+  The alternative, one ``n_{\mathrm{eff}}`` for the whole summary, was simulated and rejected: with weights
   ``e^{\pm 0.7x}`` or ``e^{\pm 0.7y}`` it misjudged the standard errors by up to 1.8 times, where the built form stayed within
   about 7%. Two limits are accepted. With a few pairs carrying most of the weight (``e^{-1.5y}``) the conditional
-  variance's error came out 28% too small. The local bandwidth was closer to the best fixed one in most weighted cases,
+  variance's error came out 28% too small: residuals are smaller than the errors they stand for, and the
+  corrections of MacKinnon & White (1985) need each pair's own leverage, which no summary keeps. The local bandwidth was closer to the best fixed one in most weighted cases,
   not in all. The power-sums of ``\lambda_i^2`` are not stored, which would cost five more numbers per cell: each
-  cell's own are rescaled, exact when its weights are equal. The one array costs a sixth more storage and 13% more time per pair on the GPU.
+  cell's own are rescaled, exact when its weights are equal. Where the weights are smooth in ``Y`` the error falls as the square of the cell's
+  width; where one pair outweighs the rest of its cell it can shift the cell's mean by nearly the whole width. The one array costs a sixth more storage and 13% more time per pair on the GPU.
 
 Open decisions still flagged [OPEN] in §10 (the projection road, `HistogramND`, vector-valued
 conditioning, prior-art mirroring) graduate to entries here when they are settled.
@@ -1084,6 +1093,14 @@ The load-bearing works the package implements or pins to:
   ULI on samples paired with their time derivatives.)
 - S. Calonico, M. D. Cattaneo & M. H. Farrell (2019), [*nprobust: Nonparametric Kernel-Based Estimation and Robust Bias-Corrected Inference*](https://doi.org/10.18637/jss.v091.i08), J. Stat. Softw. 91(8).
   (The variance of a local-polynomial fit, from least squares.)
+- J. Einbeck & T. Augustin (2009), [*On design-weighted local fitting and its relation to the Horvitz–Thompson estimator*](https://www3.stat.sinica.edu.tw/sstest/oldpdf/A19n15.pdf) (no DOI), Statist. Sinica 19, 103–123.
+  (The variance of a local fit whose weights depend on ``X``.)
+- T. Harms & P. Duchesne (2010), [*On kernel nonparametric regression designed for complex survey data*](https://doi.org/10.1007/s00184-009-0244-5), Metrika 72(1).
+  (The local bandwidth under survey weights.)
+- T. D. Buskirk & S. L. Lohr (2005), [*Asymptotic properties of kernel density estimation with complex survey data*](https://doi.org/10.1016/j.jspi.2003.09.036), J. Statist. Plann. Inference 128(1).
+  (The error and the bandwidth of a weighted density estimate.)
+- J. G. MacKinnon & H. White (1985), [*Some heteroskedasticity-consistent covariance matrix estimators with improved finite sample properties*](https://doi.org/10.1016/0304-4076%2885%2990158-7), J. Econometrics 29(3).
+  (Small-sample corrections of a residual-based variance.)
 - A. B. Owen (2013), [*Monte Carlo Theory, Methods and Examples*](https://artowen.su.domains/mc/) (no DOI), ch. 9.
   (The variance of a weighted mean and the effective sample size of weighted samples.)
 - J. V. Castellana & M. R. Leadbetter (1986), [*On smoothed probability density estimation for stationary
