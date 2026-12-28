@@ -281,7 +281,8 @@ end
 function _checked_weight(summary, weight, op)
   (isfinite(weight) && weight ≥ 0) ||
     throw(ArgumentError("$op: the weight must be finite and nonnegative (got weight = $weight)"))
-  isone(weight) || _require_float_counts(summary, "a weighted $op")
+  # the message is built only to be thrown: interpolated on every call it would allocate per sample
+  isone(weight) || eltype(summary.counts) <: AbstractFloat || _require_float_counts(summary, "a weighted $op")
   return convert(eltype(summary.counts), weight)
 end
 
