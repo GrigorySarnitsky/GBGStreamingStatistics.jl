@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 — 2026-12-28
 
 `observe_pairs!` takes a `weight` on a `Histogram2D` built with `count_type = Float64`, and
 `effective_sample_size` accepts a `Histogram2D`. The standard errors of the conditional estimators and the local
