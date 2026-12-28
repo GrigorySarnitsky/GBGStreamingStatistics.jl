@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.1 — 2026-12-28
+
+Documentation and tests only; the code is that of 0.3.0. The Architecture page cites the published work behind
+the weighted standard errors and local bandwidth, says which steps are this package's own, and states how
+accurate they are: at wide bandwidths the standard errors come out too large, and at 10,000 pairs the local
+bandwidth too wide. New tests compare both with exact answers.
+
 ## 0.3.0 — 2026-12-28
 
 `observe_pairs!` takes a `weight` on a `Histogram2D` built with `count_type = Float64`, and
