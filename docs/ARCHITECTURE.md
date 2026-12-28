@@ -986,7 +986,7 @@ intentional).
   price is a weaker algebra: counts and power-sums stay a cone, but doubling the weights is no longer the same as
   merging a second copy, which holds twice the samples. An integer-count summary refuses to absorb a Float-count one,
   whose squared weights it would drop; a file from before them reads them as unknown, never as a guess. Correlation between samples is not in the summary and not corrected; the
-  `observe!` docstring says how to account for it. The same for `Histogram2D` is the next entry.
+  `observe!` docstring says how to account for it.
 
 - **Weighted pairs — `Histogram2D`** (§3, §4.2, §4.3, §4.5). *Built, 2026-12-28.*
   `observe_pairs!(…; weight)` and the per-cell sums of squared weights, with the algebra, refusal and file rules of
@@ -997,17 +997,18 @@ intentional).
   marginal density's error with the squared weights summed near the point (Buskirk & Lohr 2005, §4.2).
   Three steps are this package's own: the weighted form of the conditional density's error, which applies the variance of a
   ratio (Hyndman, Bashtannyk & Grunwald 1996, eq. 7.5); the bandwidth's factor taken near each ``x``; and the
-  sums of ``\lambda_i^2`` within a cell read off its totals. They were derived twice, independently, and
-  `test/exact_variance.jl` holds them against variances integrated from their definition and a direct search for the
-  best bandwidth. For weights depending on ``X``, on ``Y`` and on both, the standard errors were within 1.2% of the exact ones at ``h = 0.05``, but up to 24%
-  off at ``h = 0.2``; the bandwidth was within 1% for ``n = 10^{12}`` and 8% for ``10^8``.
-  The alternative, one ``n_{\mathrm{eff}}`` for the whole summary, was simulated and rejected: with weights
-  ``e^{\pm 0.7x}`` or ``e^{\pm 0.7y}`` it misjudged the standard errors by up to 1.8 times, where the built form stayed within
+  sums of ``\lambda_i^2`` within a cell read off its totals. Derived twice, independently, they are
+  tested in `test/exact_variance.jl` against variances integrated from their definition and a direct search for the
+  best bandwidth. For weights depending on ``X``, on ``Y`` and on both, at one ``x`` of one distribution, the standard errors were within 1.2% of
+  exact at ``h = 0.05``, but up to 24% too large at ``0.2`` and 53% at ``0.4``; the bandwidth was within 1% for ``n = 10^{12}``, 8%
+  for ``10^8`` and ``10^6``, but 13% to 24% too wide for ``10^4`` (15% with equal weights).
+  One ``n_{\mathrm{eff}}`` for the whole summary was simulated and rejected: with weights
+  ``e^{\pm 0.7x}`` or ``e^{\pm 0.7y}`` it misjudged the standard errors by up to 1.8 times, the built form by
   about 7%. Two limits are accepted. With a few pairs carrying most of the weight (``e^{-1.5y}``) the conditional
   variance's error came out 28% too small: residuals are smaller than the errors they stand for, and the
   corrections of MacKinnon & White (1985) need each pair's own leverage, which no summary keeps. The local bandwidth was closer to the best fixed one in most weighted cases,
-  not in all. The power-sums of ``\lambda_i^2`` are not stored, which would cost five more numbers per cell: each
-  cell's own are rescaled, exact when its weights are equal. Where the weights are smooth in ``Y`` the error falls as the square of the cell's
+  not all. The power-sums of ``\lambda_i^2``, five more numbers per cell, are not stored: each
+  cell's own are rescaled, exact for equal weights. For weights smooth in ``Y`` the error falls as the squared cell
   width; where one pair outweighs the rest of its cell it can shift the cell's mean by nearly the whole width. The one array costs a sixth more storage and 13% more time per pair on the GPU.
 
 Open decisions still flagged [OPEN] in §10 (the projection road, `HistogramND`, vector-valued
