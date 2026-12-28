@@ -10,7 +10,7 @@ module ConditionalExpectations
 
 using LinearAlgebra: mul!
 
-using ..Histograms: Histogram2D, _column_sums, _xbincenter, _ybincenter, _total, _host
+using ..Histograms: Histogram2D, _column_sums, _xbincenter, _ybincenter, _total, _host, _squared_weight_summary
 using ..LocalPolynomial: local_fit, _leverage
 using ..Kernels: gaussian_kernel, _quad, AsymmetricKernel
 using ..Expectations: _interp_matrix
@@ -142,16 +142,31 @@ function conditional_expectation(summary::Histogram2D, g, xs::AbstractVector;
 end
 
 
-# The value and its standard error at one x from the pre-reduced column responses: the local-fit β̂₀ and
-# √(leverage · Var(g(Y) | X = x)), with the plug-in conditional variance 𝔼̂[g² | X = x] − 𝔼̂[g | X = x]² and
-# the leverage Σ_j N_j ω_j². Both NaN where the fit is degenerate (no local data). Shared by the standard-error reader
-# and the paired value-plus-error reader, so the two agree by construction.
-function _ce_value_and_se(c_x, N, sum_G, sum_G2, x, kernel::K, degree, h) where {K}
+# The column reductions a standard error needs: the centers, the counts N and responses of g the estimate is
+# fitted to, then the squared weights Q and the responses of g and g² summed with them. With integer counts the
+# two sets are one, and g is reduced once.
+function _ce_columns(summary::Histogram2D, g)
+  c_x, N, sum_G = _column_response(summary, g)
+  squared = _squared_weight_summary(summary)
+  Q, sum_GQ = squared === summary ? (N, sum_G) : _column_response(squared, g)[2:3]
+  sum_G2Q = _column_response(squared, y -> g(y)^2)[3]
+  return c_x, N, sum_G, Q, sum_GQ, sum_G2Q
+end
+
+
+# The value and its standard error at one x from `_ce_columns`: the local-fit β̂₀ and the root of
+# Σ_i (λ_i ω_j)² (g(Y_i) − β̂₀)², every sample's squared effective weight times its squared deviation from the
+# fitted value. The deviations vary little over the window, so it is taken as the leverage Σ_j Q_j ω_j² times
+# the local mean of (g(Y) − β̂₀)² under the squared weights, (𝔼̂_Q[g²] − 𝔼̂_Q[g]²) + (𝔼̂_Q[g] − β̂₀)²: the plug-in conditional variance, plus the
+# shift between the two weightings, zero when the weights are equal. Both NaN where the fit is degenerate (no
+# local data). Shared by the standard-error reader and the paired value-plus-error reader, so the two agree.
+function _ce_value_and_se((c_x, N, sum_G, Q, sum_GQ, sum_G2Q), x, kernel::K, degree, h) where {K}
   eg = local_fit(c_x, N, sum_G, x, kernel, degree, h)[1]
-  lev = _leverage(c_x, N, x, kernel, degree, h)
+  lev = _leverage(c_x, N, Q, x, kernel, degree, h)
   (isfinite(eg) && isfinite(lev)) || return (eg, oftype(eg, NaN))
-  eg2 = local_fit(c_x, N, sum_G2, x, kernel, degree, h)[1]
-  variance = eg2 - eg^2
+  egQ = Q === N ? eg : local_fit(c_x, Q, sum_GQ, x, kernel, degree, h)[1]
+  eg2Q = local_fit(c_x, Q, sum_G2Q, x, kernel, degree, h)[1]
+  variance = (eg2Q - egQ^2) + (egQ - eg)^2
   return (eg, sqrt(max(variance, zero(variance)) * max(lev, zero(lev))))
 end
 
@@ -176,7 +191,9 @@ functional). This is the analog of the marginal
 [`expectation_standard_error`](@ref GBGStreamingStatistics.Expectations.expectation_standard_error),
 ``\\sqrt{\\operatorname{Var}(g(X)) / n}``, with the global-mean leverage ``1/n`` replaced by the local
 ``\\sum_j N_j \\omega_j^2``; at ``g = \\mathrm{identity}`` it is the standard error of the conditional mean
-``m(x)``. It is the plug-in sampling error (not the ``O(h^2)`` smoothing bias). The pairs are assumed independent. It is `NaN` where no data
+``m(x)``. It is the plug-in sampling error (not the ``O(h^2)`` smoothing bias). For pairs of weights ``\\lambda_i`` the
+leverage is ``\\sum_j Q_j \\omega_j^2``, with ``Q_j`` the column's sum of ``\\lambda_i^2``, and the variance is the mean of
+``(g(Y) - \\widehat{\\mathbb{E}}[g\\mid X = x])^2`` fitted with ``\\lambda_i^2`` in place of ``\\lambda_i``. The pairs are assumed independent. It is `NaN` where no data
 is local to ``x``.
 
 Arguments: as for [`conditional_expectation`](@ref GBGStreamingStatistics.ConditionalExpectations.conditional_expectation).
@@ -188,9 +205,8 @@ function conditional_expectation_standard_error(summary::Histogram2D, g, x::Real
                                                 h::Real)
   h > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
   _check_degree(degree)
-  c_x, N, sum_G = _column_response(summary, g)
-  sum_G2 = _column_response(summary, y -> g(y)^2)[3]
-  return _ce_value_and_se(c_x, N, sum_G, sum_G2, x, kernel, degree, h)[2]
+  columns = _ce_columns(summary, g)
+  return _ce_value_and_se(columns, x, kernel, degree, h)[2]
 end
 
 function conditional_expectation_standard_error(summary::Histogram2D, g, xs::AbstractVector;
@@ -199,9 +215,8 @@ function conditional_expectation_standard_error(summary::Histogram2D, g, xs::Abs
                                                 h::Real)
   h > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
   _check_degree(degree)
-  c_x, N, sum_G = _column_response(summary, g)
-  sum_G2 = _column_response(summary, y -> g(y)^2)[3]
-  return [_ce_value_and_se(c_x, N, sum_G, sum_G2, x, kernel, degree, h)[2] for x in xs]
+  columns = _ce_columns(summary, g)
+  return [_ce_value_and_se(columns, x, kernel, degree, h)[2] for x in xs]
 end
 
 
@@ -209,8 +224,8 @@ end
     conditional_expectation_with_standard_error(summary::Histogram2D, g, x;
         kernel = gaussian_kernel, degree = kernel isa AsymmetricKernel ? 0 : 1, h)
 
-Returns the estimate and its standard error from two column reductions (the functional, then its
-square) on one local-polynomial design — the `NamedTuple`
+Returns the estimate and its standard error from column reductions of the functional and its
+square on one local-polynomial design — the `NamedTuple`
 ``(\\texttt{value}, \\texttt{standard\\_error})``, with `value` the `conditional_expectation`
 ``\\widehat{\\mathbb{E}}[g(Y)\\mid X = x]`` and `standard_error` its
 [`conditional_expectation_standard_error`](@ref
@@ -228,9 +243,8 @@ function conditional_expectation_with_standard_error(summary::Histogram2D, g, x:
                                                      h::Real)
   h > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
   _check_degree(degree)
-  c_x, N, sum_G = _column_response(summary, g)
-  sum_G2 = _column_response(summary, y -> g(y)^2)[3]
-  v, se = _ce_value_and_se(c_x, N, sum_G, sum_G2, x, kernel, degree, h)
+  columns = _ce_columns(summary, g)
+  v, se = _ce_value_and_se(columns, x, kernel, degree, h)
   return (value = v, standard_error = se)
 end
 
@@ -240,9 +254,8 @@ function conditional_expectation_with_standard_error(summary::Histogram2D, g, xs
                                                      h::Real)
   h > 0 || throw(ArgumentError("bandwidth h must be positive (got h = $h)"))
   _check_degree(degree)
-  c_x, N, sum_G = _column_response(summary, g)
-  sum_G2 = _column_response(summary, y -> g(y)^2)[3]
-  vses = [_ce_value_and_se(c_x, N, sum_G, sum_G2, x, kernel, degree, h) for x in xs]
+  columns = _ce_columns(summary, g)
+  vses = [_ce_value_and_se(columns, x, kernel, degree, h) for x in xs]
   return (value = [vs[1] for vs in vses], standard_error = [vs[2] for vs in vses])
 end
 
@@ -326,13 +339,17 @@ conditional_mean(summary::Histogram2D, x; kernel = gaussian_kernel,
 # (exact to O(Δ), the bin width). The column total is then ΣY² − 2 m̂(c^x_j) ΣY + m̂(c^x_j)² N_j from the
 # stored column sums. A second local fit of this response (≡ 𝔼̂[(Y − m̂)² | X = x]) estimates σ²(x) with the
 # curved-𝔼[Y² | X = x] bias of the plug-in removed — 𝔼[(Y − m)² | X = x] = σ²(x) is far flatter than
-# 𝔼[Y² | X = x].
-function _residual_response(c_x, N, sum_Y, sum_Y2, kernel::K, degree, h) where {K}
-  SR2 = similar(sum_Y2)
+# 𝔼[Y² | X = x]. The local bandwidth wants the residuals about the same m̂ totalled under the squared weights,
+# so the columns totalled may be given apart from those fitted.
+_residual_response(c_x, N, sum_Y, sum_Y2, kernel::K, degree, h) where {K} =
+  _residual_response(c_x, N, sum_Y, (N, sum_Y, sum_Y2), kernel, degree, h)
+
+function _residual_response(c_x, N, sum_Y, (M, total_Y, total_Y2)::Tuple, kernel::K, degree, h) where {K}
+  SR2 = similar(total_Y2)
   @inbounds for j in eachindex(c_x)
     if N[j] > 0
       μj = local_fit(c_x, N, sum_Y, c_x[j], kernel, degree, h)[1]
-      SR2[j] = sum_Y2[j] - 2 * μj * sum_Y[j] + μj^2 * N[j]
+      SR2[j] = total_Y2[j] - 2 * μj * total_Y[j] + μj^2 * M[j]
     else
       SR2[j] = zero(eltype(SR2))
     end
@@ -583,10 +600,13 @@ function _check_cpf_se(degree, h_x, h_z)
 end
 
 
-# The local-fit leverage ℓ(x) at the conditioning point (z-independent, so formed once per SE call).
-function _cpf_leverage(summary::Histogram2D, x::Real, kernel_x::KX, degree, h_x) where {KX}
+# What a pushforward standard error needs that does not depend on z, formed once per call: the summary under
+# squared weights and the local-fit leverage ℓ(x) at the conditioning point.
+function _cpf_setup(summary::Histogram2D, x::Real, kernel_x::KX, degree, h_x) where {KX}
+  squared = _squared_weight_summary(summary)
   c_x, N, _ = _column_response(summary, identity)   # c_x, N do not depend on the response
-  return _leverage(c_x, N, x, kernel_x, degree, h_x)
+  Q = squared === summary ? N : _column_response(squared, identity)[2]
+  return squared, _leverage(c_x, N, Q, x, kernel_x, degree, h_x)
 end
 
 
@@ -595,12 +615,16 @@ end
 # leverage ℓ(x) times the variance of that response, ℓ(x)·(R(K_z) f̂_{g(Y)|X}/h_z − f̂_{g(Y)|X}²) — the
 # analytic R(K_z), since the order-2 y-quadrature cannot resolve K_{h_z}². Both terms carry ℓ(x); the
 # marginal −f̂²/n has weight 1/n because every sample counts there, which is not so here. At degree 0 this
-# reduces asymptotically to the `conditional_density` standard error. Both NaN where the fit is degenerate.
-function _cpf_value_and_se(summary::Histogram2D, g, x::Real, z::Real, kernel_x::KX, kernel_z::KZ, degree, h_x, h_z, lev) where {KX, KZ}
-  f = conditional_pushforward_density(summary, g, x, z; h_x = h_x, h_z = h_z, kernel_x = kernel_x,
-                                      kernel_z = kernel_z, degree = degree)
+# reduces asymptotically to the `conditional_density` standard error. For weighted samples the leverage and the
+# response's variance about f̂ are both taken under the squared weights, f̂_Q being the density they give, as in
+# `_ce_value_and_se`. Both NaN where the fit is degenerate.
+function _cpf_value_and_se(summary::Histogram2D, squared::Histogram2D, g, x::Real, z::Real, kernel_x::KX, kernel_z::KZ, degree, h_x, h_z, lev) where {KX, KZ}
+  density_under(weighting) = conditional_pushforward_density(weighting, g, x, z; h_x = h_x, h_z = h_z,
+                                                             kernel_x = kernel_x, kernel_z = kernel_z, degree = degree)
+  f = density_under(summary)
   (isfinite(f) && isfinite(lev)) || return (f, oftype(f, NaN))
-  variance = lev * (_quad(u -> kernel_z(u)^2) * f / h_z - f^2)
+  fQ = squared === summary ? f : density_under(squared)
+  variance = lev * ((_quad(u -> kernel_z(u)^2) * fQ / h_z - fQ^2) + (fQ - f)^2)
   return (f, sqrt(max(variance, zero(variance))))
 end
 
@@ -620,6 +644,8 @@ order-2 ``y``-quadrature cannot resolve the squared narrow kernel ``K_{h_z}^2``.
 [`conditional_density_standard_error`](@ref GBGStreamingStatistics.ConditionalDensity.conditional_density_standard_error)
 of the transformed response.
 
+For weighted pairs the leverage and the response's variance are taken with squared weights, as in
+[`conditional_expectation_standard_error`](@ref GBGStreamingStatistics.ConditionalExpectations.conditional_expectation_standard_error).
 The pairs are taken to be independent. Only a symmetric `kernel_z` is supported.
 
 Arguments: as for [`conditional_pushforward_density`](@ref
@@ -632,8 +658,8 @@ function conditional_pushforward_density_standard_error(summary::Histogram2D, g,
                                                         degree::Integer = (kernel_x isa AsymmetricKernel ? 0 : 1),
                                                         h_x::Real, h_z::Real)
   _check_cpf_se(degree, h_x, h_z)
-  lev = _cpf_leverage(summary, x, kernel_x, degree, h_x)
-  return _cpf_value_and_se(summary, g, x, z, kernel_x, kernel_z, degree, h_x, h_z, lev)[2]
+  squared, lev = _cpf_setup(summary, x, kernel_x, degree, h_x)
+  return _cpf_value_and_se(summary, squared, g, x, z, kernel_x, kernel_z, degree, h_x, h_z, lev)[2]
 end
 
 function conditional_pushforward_density_standard_error(summary::Histogram2D, g, x::Real,
@@ -643,8 +669,8 @@ function conditional_pushforward_density_standard_error(summary::Histogram2D, g,
                                                         degree::Integer = (kernel_x isa AsymmetricKernel ? 0 : 1),
                                                         h_x::Real, h_z::Real)
   _check_cpf_se(degree, h_x, h_z)
-  lev = _cpf_leverage(summary, x, kernel_x, degree, h_x)
-  return [_cpf_value_and_se(summary, g, x, z, kernel_x, kernel_z, degree, h_x, h_z, lev)[2] for z in zs]
+  squared, lev = _cpf_setup(summary, x, kernel_x, degree, h_x)
+  return [_cpf_value_and_se(summary, squared, g, x, z, kernel_x, kernel_z, degree, h_x, h_z, lev)[2] for z in zs]
 end
 
 
@@ -668,8 +694,8 @@ function conditional_pushforward_density_with_standard_error(summary::Histogram2
                                                              degree::Integer = (kernel_x isa AsymmetricKernel ? 0 : 1),
                                                              h_x::Real, h_z::Real)
   _check_cpf_se(degree, h_x, h_z)
-  lev = _cpf_leverage(summary, x, kernel_x, degree, h_x)
-  v, se = _cpf_value_and_se(summary, g, x, z, kernel_x, kernel_z, degree, h_x, h_z, lev)
+  squared, lev = _cpf_setup(summary, x, kernel_x, degree, h_x)
+  v, se = _cpf_value_and_se(summary, squared, g, x, z, kernel_x, kernel_z, degree, h_x, h_z, lev)
   return (value = v, standard_error = se)
 end
 
@@ -680,8 +706,8 @@ function conditional_pushforward_density_with_standard_error(summary::Histogram2
                                                              degree::Integer = (kernel_x isa AsymmetricKernel ? 0 : 1),
                                                              h_x::Real, h_z::Real)
   _check_cpf_se(degree, h_x, h_z)
-  lev = _cpf_leverage(summary, x, kernel_x, degree, h_x)
-  vses = [_cpf_value_and_se(summary, g, x, z, kernel_x, kernel_z, degree, h_x, h_z, lev) for z in zs]
+  squared, lev = _cpf_setup(summary, x, kernel_x, degree, h_x)
+  vses = [_cpf_value_and_se(summary, squared, g, x, z, kernel_x, kernel_z, degree, h_x, h_z, lev) for z in zs]
   return (value = [vs[1] for vs in vses], standard_error = [vs[2] for vs in vses])
 end
 

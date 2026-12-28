@@ -31,6 +31,7 @@ Axis names are lower-case: an ``x``-column of bins, its ``y``-quadrature of resp
 | ``\tilde c_j`` | the location of bin ``j``'s mass: ``c_j``, or the centroid ``c_j + S_1^{(j)}/n_j`` (center plus mean offset) |
 | ``n_j`` | the count of bin ``j``, the sum of its samples' weights; in the local fit, its design weight |
 | ``n_{jl}``, ``N_j`` | the count of cell ``(j, l)`` of a joint summary, and of its ``x``-column ``j``, ``N_j = \sum_l n_{jl}`` |
+| ``Q_j`` | the sum of the squared weights ``\lambda_i^2`` in ``x``-column ``j`` |
 | ``B`` | the number of bins, as in a cost ``O(B \log B)`` |
 | ``S_p^{(j)}`` | the power-sum of order ``p`` about the center of bin ``j``, ``\sum_{i \in j} (X_i - c_j)^p`` |
 | ``S_{pp'}`` | the power-sum of a cell, ``\sum (X_i - c^x_j)^p (Y_i - c^y_l)^{p'}`` |
@@ -74,14 +75,14 @@ Axis names are lower-case: an ``x``-column of bins, its ``y``-quadrature of resp
 | ``U``, ``W`` | the Hankel matrices ``[U_{r+s}]_{r,s=0}^d`` and ``[W_{r+s}]_{r,s=0}^d`` |
 | ``\beta_0, \dots, \beta_d`` | the jet: the local-polynomial coefficients at ``x`` |
 | ``\omega_j(x)`` | the fitted value ``\hat\beta_0``'s weight on each sample of column ``j`` |
-| ``\ell(x)`` | the local fit's leverage, ``\sum_j N_j \omega_j(x)^2 = e_0^\top U^{-1} W U^{-1} e_0``, with ``e_0`` the first unit vector, which picks out the fitted value |
+| ``\ell(x)`` | the local fit's leverage, ``\sum_j N_j \omega_j(x)^2 = e_0^\top U^{-1} W U^{-1} e_0``, with ``e_0`` the first unit vector, which picks out the fitted value; for weighted samples ``Q_j`` replaces ``N_j`` in it and in ``W_p`` |
 
 ## Estimands
 
 | Symbol | Meaning |
 |:--|:--|
 | ``f_X`` | the marginal density of ``X`` |
-| ``\hat f_{\lambda^2}`` | the density estimate with squared weights ``\lambda_i^2`` in place of ``\lambda_i`` |
+| ``\hat f_{\lambda^2}``, ``D_{\lambda^2}``, ``\widehat{\mathbb{E}}_{\lambda^2}`` | an estimate (marginal or conditional density, ``x``-window denominator, local fit) with squared weights ``\lambda_i^2`` in place of ``\lambda_i`` |
 | ``f_{Y \mid X}`` | the conditional density of ``Y`` given ``X`` |
 | ``p_\tau(y \mid x)`` | the transition density at lag ``\tau`` |
 | ``m(x)`` | the conditional mean, ``\mathbb{E}[Y \mid X = x]`` |

@@ -43,6 +43,11 @@ include("public_surface.jl")
   ja = Histogram2D(-6.0, 6.0, 80, -6.0, 6.0, 80); observe_pairs!(ja, xb, yb)
   jb = Histogram2D(-6.0, 6.0, 80, -6.0, 6.0, 80); observe_pairs!(jb, xb, yb)
   @alloc_below 1 merge!(ja, jb)
+  jc = Histogram2D(-6.0, 6.0, 80, -6.0, 6.0, 80; count_type = Float64)
+  jf = Histogram2D(-6.0, 6.0, 80, -6.0, 6.0, 80; count_type = Float64); observe_pairs!(jf, xb, yb)
+  @alloc_below 4096 observe_pairs!(jc, xb, yb; weight = 0.3)
+  @alloc_below 1 scale!(jc, 0.9)
+  @alloc_below 1 merge!(jc, jf; weight = 0.5)
 end
 
 
@@ -68,6 +73,12 @@ end
   @alloc_below budget_2d conditional_mean(joint, xs; h = 0.4)
   @alloc_below budget_2d conditional_density(joint, 0.3, xs; h_x = 0.4, h_y = 0.3)
   @alloc_below budget_2d conditional_expectation_standard_error(joint, cos, xs; h = 0.4)
+  # with Float counts a standard error also forms the summary under squared weights, once per call: 7 numbers a cell
+  weighted_joint = Histogram2D(-6.0, 6.0, 80, -6.0, 6.0, 80; count_type = Float64)
+  observe_pairs!(weighted_joint, xb, xb .+ randn(10_000); weight = 0.3)
+  budget_weighted = budget_2d + 8 * 7 * length(joint.counts)
+  @alloc_below budget_weighted conditional_expectation_standard_error(weighted_joint, cos, xs; h = 0.4)
+  @alloc_below budget_weighted conditional_density_standard_error(weighted_joint, 0.3, xs; h_x = 0.4, h_y = 0.3)
 end
 
 # Completeness, derived from the export list rather than remembered: every exported in-place operation

@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+`observe_pairs!` takes a `weight` on a `Histogram2D` built with `count_type = Float64`, and
+`effective_sample_size` accepts a `Histogram2D`. The standard errors of the conditional estimators and the local
+bandwidth now read the per-cell squared weights, where they read the total count before.
+
+Breaking, for a Float-count `Histogram2D`: it has a new field, `squared_weights`; after `scale!` or a weighted
+`merge!` its standard errors and local bandwidth differ from 0.2.0, which took the total weight for the sample
+size; and a file written by 0.2 or earlier reads its squared weights as unknown, so its standard errors are
+`NaN` and `bandwidth` throws, while the estimates at a given bandwidth are unaffected. An integer-count
+`Histogram2D` now refuses to `merge!` a Float-count one. Results of integer-count summaries are unchanged.
+
 ## 0.2.0 — 2026-12-27
 
 `observe!` takes a `weight` on a `Histogram1D` built with `count_type = Float64`, for averages over uneven

@@ -206,3 +206,152 @@ Base.sum(a::NoScalarArray) = sum(a.data)
   @test expectation_standard_error(d, cos) == expectation_standard_error(s, cos)
   @test var(d) == var(s)
 end
+
+
+# --- the joint summary ---
+
+_joint(n = 120; kw...) = Histogram2D(-6.0, 6.0, n, -6.0, 6.0, n; count_type = Float64, kw...)
+
+function _weighted_pairs(xs, ys, λs; n = 120)
+  summary = _joint(n)
+  for (x, y, λ) in zip(xs, ys, λs)
+    observe_pairs!(summary, [x], [y]; weight = λ)
+  end
+  return summary
+end
+
+# every readout the squared weights enter: (value and standard error) at one point
+const _JOINT_READERS = (
+  mean = (s, x) -> conditional_expectation_with_standard_error(s, identity, x; h = 0.4),
+  functional = (s, x) -> conditional_expectation_with_standard_error(s, y -> cos(2y), x; h = 0.4),
+  variance = (s, x) -> conditional_variance_with_standard_error(s, x; h = 0.4),
+  density = (s, x) -> conditional_density_with_standard_error(s, x, 0.4; h_x = 0.4, h_y = 0.3),
+  pushforward = (s, x) -> conditional_pushforward_density_with_standard_error(s, identity, x, 0.4; h_x = 0.4, h_z = 0.3))
+
+
+@testset "weighted observe_pairs! and the joint effective sample size" begin
+  Random.seed!(21); xs = randn(5_000); ys = 0.5 .* xs .+ randn(5_000)
+  a = _joint(); observe_pairs!(a, xs, ys; weight = 0.3); observe_pairs!(a, ys, xs; weight = 1.7)
+  b = _joint()
+  for (x, y, λ) in ((xs, ys, 0.3), (ys, xs, 1.7))
+    alone = Histogram2D(-6.0, 6.0, 120, -6.0, 6.0, 120); observe_pairs!(alone, x, y); merge!(b, alone; weight = λ)
+  end
+  @test _same(a, b)
+  # against the raw pairs
+  inside = (abs.(xs) .< 6) .& (abs.(ys) .< 6); xs = xs[inside]; ys = ys[inside]
+  λs = rand(length(xs)); w = _weighted_pairs(xs, ys, λs)
+  @test sum(w.counts) ≈ sum(λs) && sum(w.squared_weights) ≈ sum(abs2, λs)
+  @test effective_sample_size(w) ≈ sum(λs)^2 / sum(abs2, λs)
+  @test conditional_mean(w, 0.0; h = 1e6, degree = 0) ≈ sum(λs .* ys) / sum(λs)
+
+  integer = Histogram2D(-6.0, 6.0, 120, -6.0, 6.0, 120); observe_pairs!(integer, xs, ys)
+  @test integer.squared_weights === nothing && effective_sample_size(integer) === float(length(xs))
+  @test effective_sample_size(_joint()) == 0
+  before = deepcopy(a); observe_pairs!(a, xs, ys; weight = 0); @test _same(a, before)
+  for bad in (-1.0, NaN, Inf)
+    @test_throws ArgumentError observe_pairs!(a, xs, ys; weight = bad)
+  end
+  @test_throws ArgumentError observe_pairs!(integer, xs, ys; weight = 0.5)
+  # an integer-count summary merges into a Float-count one; the reverse would drop the squared weights
+  @test effective_sample_size(merge!(_joint(), integer; weight = 0.2)) ≈ length(xs)
+  @test_throws ArgumentError merge!(integer, w)
+  # accumulate-then-merge equals accumulate-together, three ways
+  parts = [_weighted_pairs(xs[r], ys[r], λs[r]) for r in (1:1000, 1001:2500, 2501:length(xs))]
+  @test _same(foldl(merge!, parts; init = _joint()), w)
+end
+
+
+@testset "joint readouts: a common factor cancels, and equal weights are no weights" begin
+  Random.seed!(22); xs = randn(6_000); ys = sin.(xs) .+ 0.5 .* randn(6_000); λs = 0.2 .+ rand(6_000)
+  w = _weighted_pairs(xs, ys, λs); scaled = scale!(deepcopy(w), 1e-4)
+  integer = Histogram2D(-6.0, 6.0, 120, -6.0, 6.0, 120); observe_pairs!(integer, xs, ys)
+  equal = _joint(); observe_pairs!(equal, xs, ys; weight = 0.37)
+  @test effective_sample_size(scaled) ≈ effective_sample_size(w)
+  for (a, b) in ((scaled, w), (equal, integer)), x in (-1.0, 0.3, 1.4)
+    for reader in _JOINT_READERS
+      p, q = reader(a, x), reader(b, x)
+      @test p.value ≈ q.value && p.standard_error ≈ q.standard_error
+    end
+    @test bandwidth(a, x) ≈ bandwidth(b, x)
+    @test bandwidth(a, x; pilot_bandwidth = 0.6) ≈ bandwidth(b, x; pilot_bandwidth = 0.6)
+  end
+  # one weighted pair is one sample, whatever its weight
+  one_pair = _joint(); observe_pairs!(one_pair, [0.1], [0.2]; weight = 7.0)
+  @test_throws ArgumentError bandwidth(one_pair, 0.1)
+end
+
+
+@testset "joint standard errors against the raw weighted samples" begin
+  # the degree-0 plug-in from the pairs themselves: the leverage Σ(λK)²/(ΣλK)² times the mean of (Y − m̂)² near x
+  # under the squared weights
+  Random.seed!(23); xs = 1.5 .* (2 .* rand(4_000) .- 1); ys = 0.8 .* xs .+ 0.6 .* randn(4_000)
+  for weight in ((x, y) -> exp(0.7x), (x, y) -> exp(-0.7y))
+    λs = weight.(xs, ys); s = _weighted_pairs(xs, ys, λs; n = 600)
+    for x in (-0.5, 0.4)
+      K = exp.(-((xs .- x) ./ 0.4) .^ 2 ./ 2); m = sum(λs .* K .* ys) / sum(λs .* K)
+      leverage = sum(abs2, λs .* K) / sum(λs .* K)^2
+      exact = sqrt(leverage * sum(λs .^ 2 .* K .* (ys .- m) .^ 2) / sum(λs .^ 2 .* K))
+      @test conditional_expectation_standard_error(s, identity, x; h = 0.4, degree = 0) ≈ exact  rtol = 0.01
+    end
+  end
+end
+
+
+@testset "joint standard errors under weights: Monte-Carlo calibration" begin
+  # linear mean, so that the fit has no bias to confuse with spread. Weights depending on x or on y are what
+  # the effective sample size alone gets wrong, by up to 1.8 times
+  x0 = 0.8
+  for weight in ((x, y) -> 0.1 + 2rand(), (x, y) -> exp(0.7x), (x, y) -> exp(-0.7x), (x, y) -> exp(0.7y), (x, y) -> exp(-0.7y))
+    Random.seed!(24)
+    summaries = [(xs = randn(3_000); ys = 0.5 .* xs .+ 0.8 .* randn(3_000); _weighted_pairs(xs, ys, weight.(xs, ys))) for _ in 1:600]
+    for reader in _JOINT_READERS
+      results = [reader(s, x0) for s in summaries]
+      @test mean(r.standard_error for r in results) ≈ std([r.value for r in results])  rtol = 0.15
+    end
+  end
+end
+
+
+@testset "the local bandwidth counts weighted samples by their squared weights" begin
+  # weights unrelated to the pairs: on average the choice on n_eff unweighted pairs
+  Random.seed!(25)
+  draw(n) = (xs = randn(n); (xs, cos.(2 .* xs) .+ 0.5 .* randn(n)))
+  weighted = Float64[]; unweighted = Float64[]
+  for _ in 1:60
+    w = _weighted_pairs(draw(6_000)..., 0.1 .+ 2 .* rand(6_000)); push!(weighted, bandwidth(w, 0.0))
+    p = Histogram2D(-6.0, 6.0, 120, -6.0, 6.0, 120); observe_pairs!(p, draw(round(Int, effective_sample_size(w)))...)
+    push!(unweighted, bandwidth(p, 0.0))
+  end
+  @test mean(weighted) ≈ mean(unweighted)  rtol = 0.03
+  # eight copies hold eight times the samples: h* ∝ n_eff^(-1/5) at a fixed pilot
+  xs, ys = draw(6_000); s = _joint(); observe_pairs!(s, xs, ys)
+  copies = foldl(merge!, fill(s, 8); init = _joint())
+  @test bandwidth(copies, 0.0; pilot_bandwidth = 0.3) ≈ 8^(-1 / 5) * bandwidth(s, 0.0; pilot_bandwidth = 0.3)
+end
+
+
+@testset "the estimator contracts hold for weighted joint summaries" begin
+  Random.seed!(26); xs = randn(9_000); ys = 0.5 .* xs .+ randn(9_000); λs = exp.(0.5 .* ys)
+  full = _weighted_pairs(xs, ys, λs)
+  merged = foldl(merge!, [_weighted_pairs(xs[r], ys[r], λs[r]) for r in (1:3000, 3001:5000, 5001:9000)]; init = _joint())
+  points = [-1.0, 0.0, 1.2]
+  for se in ((s, x) -> conditional_expectation_standard_error(s, cos, x; h = 0.4),
+             (s, x) -> conditional_variance_standard_error(s, x; h = 0.4),
+             (s, y) -> conditional_density_standard_error(s, 0.3, y; h_x = 0.4, h_y = 0.3),
+             (s, z) -> conditional_pushforward_density_standard_error(s, identity, 0.3, z; h_x = 0.4, h_z = 0.3))
+    check_point_estimator(se, merged, full; points)
+    check_standard_error(se, full; points)
+  end
+  check_point_estimator((s, x) -> bandwidth(s, x), merged, full; points)
+end
+
+
+@testset "every joint readout copies a device summary to the host" begin
+  Random.seed!(27); xs = randn(3_000); s = _weighted_pairs(xs, cos.(xs) .+ randn(3_000), rand(3_000))
+  d = Histogram2D(s.lower_x, s.upper_x, s.scale_x, s.lower_y, s.upper_y, s.scale_y, s.n_x, s.n_y, s.lag,
+                  NoScalarArray(s.counts), NoScalarArray(s.powersums), NoScalarArray(s.squared_weights))
+  for reader in _JOINT_READERS
+    @test reader(d, 0.4) == reader(s, 0.4)
+  end
+  @test bandwidth(d, 0.4) == bandwidth(s, 0.4)
+end

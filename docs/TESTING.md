@@ -60,7 +60,7 @@ analytic round-trips: estimators are checked against distributions with closed f
   scale-then-merge, ``\lambda = 1`` (`weight = 1`) ``=`` plain `merge!`, the Float-count guard) are tested
   alongside the hyperstatistics oracles in `test/hyperstatistics.jl`. Weighted samples have their own file,
   `test/weights.jl`: every readout's invariance under `scale!`, the Monte-Carlo calibration of the standard errors for
-  weights that do and do not depend on the value, and each bandwidth selector on weighted and on ``n_{\mathrm{eff}}`` unweighted samples. Every post-hoc
+  weights that do and do not depend on the value (on ``X`` and on ``Y`` for a `Histogram2D`), and each bandwidth selector on weighted and on ``n_{\mathrm{eff}}`` unweighted samples. Every post-hoc
   estimator is then re-checked to be a deterministic functional of the merged summary — uniformly, through
   the `check_point_estimator` battery (see *The estimator contract*) for the query-point estimators, and a
   dedicated check for the `bandwidth` selectors and the `density` start.
@@ -159,7 +159,7 @@ laws), for both the estimates and their standard errors.
 
 **HDF5 persistence (`test/hdf5.jl`).** The weak-dependency extension round-trips a summary through an HDF5
 group: the reload is bit-exact for a `Histogram1D`, the `count_type = Float64` cone variant (element type
-preserved), and a lagged `Histogram2D` (fields, element types, array shapes); estimators (`density`,
+preserved), and a `Histogram2D`, lagged or weighted (fields, element types, array shapes); estimators (`density`,
 `mean`) are identical after reload; the reload is still mergeable; the attributes are readable as plain HDF5 (self-describing); missing squared weights
 read as unknown; and the error paths throw
 (a dataset instead of a group, a missing name, a group with no histogram type tag).

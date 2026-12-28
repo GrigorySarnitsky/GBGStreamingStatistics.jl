@@ -115,8 +115,8 @@ homogeneous of degree zero in the measure: rescale the summary by a factor, ``T 
 it lives not on the cone but on its projectivization, the probability measures. The
 `scale!`-invariance §10 verifies (a `conditional_mean` unmoved by reweighting) *is* this degree-zero
 homogeneity. Bandwidths and standard errors also need the number
-of samples, which no measure carries: a Float-count `Histogram1D` keeps the squared weights beside the measure and reads
-``n_{\mathrm{eff}}``, of degree zero too (a `Histogram2D` does not yet). Because the readout ``\mathcal{R}_h`` is degree zero while the cone operations are linear, ``\mathcal{R}_h``
+of samples, which no measure carries: a Float-count summary keeps the squared weights beside the measure and reads
+``n_{\mathrm{eff}}``, of degree zero too. Because the readout ``\mathcal{R}_h`` is degree zero while the cone operations are linear, ``\mathcal{R}_h``
 is not a cone homomorphism — the estimand-agnostic-accumulation / post-hoc-smoothing split restated:
 pooling must happen on the cone (linear, mergeable), and the degree-zero readout must stay post hoc.
 
@@ -986,8 +986,20 @@ intentional).
   price is a weaker algebra: counts and power-sums stay a cone, but doubling the weights is no longer the same as
   merging a second copy, which holds twice the samples. An integer-count summary refuses to absorb a Float-count one,
   whose squared weights it would drop; a file from before them reads them as unknown, never as a guess. Correlation between samples is not in the summary and not corrected; the
-  `observe!` docstring says how to account for it. The same for `Histogram2D`, whose local-fit leverage needs its own
-  derivation, is a recorded gap.
+  `observe!` docstring says how to account for it. The same for `Histogram2D` is the next entry.
+
+- **Weighted pairs — `Histogram2D`** (§3, §4.2, §4.3, §4.5). *Built, 2026-12-28.*
+  `observe_pairs!(…; weight)` and the per-cell sums of squared weights, with the algebra, refusal and file rules of
+  `Histogram1D`; the estimates themselves are unchanged. A conditional estimate is a weighted mean over the pairs near ``x``, so its variance is the sum
+  of their squared effective weights times their squared deviations, the least-squares variance of Calonico, Cattaneo & Farrell (2019,
+  §2.2). The readers form it by reducing the summary a second time with ``\lambda_i^2`` in place of ``\lambda_i``; that step,
+  its form for the densities and the local bandwidth's count of samples near ``x`` are derived here, not taken from
+  a source. The alternative, one ``n_{\mathrm{eff}}`` for the whole summary, was simulated and rejected: with weights
+  ``e^{\pm 0.7x}`` or ``e^{\pm 0.7y}`` it misjudged the standard errors by up to 1.8 times, where the built form stayed within
+  about 7%. Two limits are accepted. With a few pairs carrying most of the weight (``e^{-1.5y}``) the conditional
+  variance's error came out 28% too small. The local bandwidth was closer to the best fixed one in most weighted cases,
+  not in all. The power-sums of ``\lambda_i^2`` are not stored, which would cost five more numbers per cell: each
+  cell's own are rescaled, exact when its weights are equal. The one array costs a sixth more storage and 13% more time per pair on the GPU.
 
 Open decisions still flagged [OPEN] in §10 (the projection road, `HistogramND`, vector-valued
 conditioning, prior-art mirroring) graduate to entries here when they are settled.
@@ -1070,6 +1082,8 @@ The load-bearing works the package implements or pins to:
   P. Ronceray & C. P. Broedersz (2020), [*Inferring the dynamics of underdamped stochastic
   systems*](https://doi.org/10.1103/PhysRevLett.125.058103), Phys. Rev. Lett. 125. (Projection road;
   ULI on samples paired with their time derivatives.)
+- S. Calonico, M. D. Cattaneo & M. H. Farrell (2019), [*nprobust: Nonparametric Kernel-Based Estimation and Robust Bias-Corrected Inference*](https://doi.org/10.18637/jss.v091.i08), J. Stat. Softw. 91(8).
+  (The variance of a local-polynomial fit, from least squares.)
 - A. B. Owen (2013), [*Monte Carlo Theory, Methods and Examples*](https://artowen.su.domains/mc/) (no DOI), ch. 9.
   (The variance of a weighted mean and the effective sample size of weighted samples.)
 - J. V. Castellana & M. R. Leadbetter (1986), [*On smoothed probability density estimation for stationary

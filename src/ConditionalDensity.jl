@@ -3,7 +3,7 @@
 
 module ConditionalDensity
 
-using ..Histograms: Histogram2D, _xbincenter, _ybincenter, _total, _host
+using ..Histograms: Histogram2D, _xbincenter, _ybincenter, _total, _host, _squared_weight_summary
 using ..Kernels: gaussian_kernel, _kernel_weight, AsymmetricKernel, _quad
 
 export conditional_density, conditional_density_standard_error, conditional_density_with_standard_error,
@@ -41,6 +41,15 @@ function _y_profile(summary::Histogram2D, x::Real, kernel_x::KX, h_x::Real) wher
     P[k] = acc
   end
   return P, sum(P)
+end
+
+
+# The profile and its total under the weights, then under the squared weights — one and the same with integer counts.
+function _y_profiles(summary::Histogram2D, x::Real, kernel_x::KX, h_x::Real) where {KX}
+  P, D = _y_profile(summary, x, kernel_x, h_x)
+  squared = _squared_weight_summary(summary)
+  P_Q, D_Q = squared === summary ? (P, D) : _y_profile(squared, x, kernel_x, h_x)
+  return P, D, P_Q, D_Q
 end
 
 
@@ -227,15 +236,19 @@ end
 # R(K_y) f̂_{Y|X}/h_y − f̂_{Y|X}² (Hyndman, Bashtannyk & Grunwald 1996), with n f̂_X(x) = D the x-window
 # denominator `_y_profile` already forms: SE = √(R(K_x)/(h_x D) · (R(K_y) f̂_{Y|X}/h_y − f̂_{Y|X}²)). The
 # second term carries the same local weight as the first — the marginal −f̂_X²/n has weight 1/n because
-# every sample counts there, which is not so here. Both NaN where no data is local to x (D = 0). Shared by
-# the SE reader and the paired value-plus-error reader, so the two agree by construction.
-function _cd_value_and_se(summary::Histogram2D, P, D, y::Real, kernel_x::KX, kernel_y::KY, h_x::Real, h_y::Real) where {KX, KY}
+# every sample counts there, which is not so here. For weighted samples the sum of the squared weights is
+# R(K_x) D_Q/(h_x D²) and the response-kernel term varies about f̂ with the density f̂_Q, D_Q and f̂_Q being D and
+# f̂ under the squared weights (P_Q, D_Q); a common weight λ cancels, D_Q = λD, and leaves the formula above.
+# Both NaN where no data is local to x (D = 0). Shared by the SE reader and the paired value-plus-error reader,
+# so the two agree by construction.
+function _cd_value_and_se(summary::Histogram2D, (P, D, P_Q, D_Q), y::Real, kernel_x::KX, kernel_y::KY, h_x::Real, h_y::Real) where {KX, KY}
   f = _density_at(summary, P, D, y, kernel_y, h_y)
   isfinite(f) || return (f, oftype(f, NaN))
   roughness_x = _quad(u -> kernel_x(u)^2)                       # R(K_x)
   roughness_y = _quad(u -> kernel_y(u)^2)                       # R(K_y)
   fnn = max(f, 0.0)
-  variance = roughness_x / (h_x * D) * (roughness_y * fnn / h_y - fnn^2)
+  fQ = P_Q === P ? fnn : max(_density_at(summary, P_Q, D_Q, y, kernel_y, h_y), 0.0)
+  variance = roughness_x / (h_x * D) * (D_Q / D) * ((roughness_y * fQ / h_y - fQ^2) + (fQ - fnn)^2)
   return (f, sqrt(max(variance, 0.0)))
 end
 
@@ -267,7 +280,14 @@ roughnesses ``R(K_x)``, ``R(K_y)``, and the ``x``-window denominator
 ``D = \\sum_j N_j K_{h_x}(c^x_j - x) = n \\hat f_X(x)``. It is the two-dimensional analog of
 [`density_standard_error`](@ref GBGStreamingStatistics.MarginalDensity.density_standard_error), with the ``x``-window effective sample size ``n h_x \\hat f_X(x)`` in place of the sample size ``n``; the 95% band
 ``\\hat f_{Y\\mid X}(y\\mid x) \\pm 1.96 \\operatorname{SE}`` covers ``f_{Y\\mid X}`` where the ``O(h^2)`` bias, in
-either bandwidth, is small. The pairs are assumed independent.
+either bandwidth, is small. For pairs of weights ``\\lambda_i`` the variance is
+
+```math
+\\frac{R(K_x) D_{\\lambda^2}}{h_x D^2} \\biggl[\\frac{R(K_y) \\hat f_{\\lambda^2}}{h_y} - 2 \\hat f_{Y\\mid X} \\hat f_{\\lambda^2} + \\hat f_{Y\\mid X}^2\\biggr] ,
+```
+
+with ``D_{\\lambda^2}`` and ``\\hat f_{\\lambda^2}`` the ``D`` and ``\\hat f_{Y\\mid X}`` that ``\\lambda_i^2`` in place of
+``\\lambda_i`` gives. The pairs are assumed independent.
 It takes symmetric kernels only (no asymmetric-`kernel_y` variance yet) and is `NaN` where no data is local to ``x``.
 
 Arguments: as for [`conditional_density`](@ref
@@ -283,8 +303,8 @@ function conditional_density_standard_error(summary::Histogram2D, x::Real, y::Re
                                             h_y::Real)
   _check_bandwidths(h_x, h_y)
   _check_cd_se(kernel_x, kernel_y)
-  P, D = _y_profile(summary, x, kernel_x, h_x)
-  return _cd_value_and_se(summary, P, D, y, kernel_x, kernel_y, h_x, h_y)[2]
+  profiles = _y_profiles(summary, x, kernel_x, h_x)
+  return _cd_value_and_se(summary, profiles, y, kernel_x, kernel_y, h_x, h_y)[2]
 end
 
 function conditional_density_standard_error(summary::Histogram2D, x::Real, ys::AbstractVector;
@@ -293,8 +313,8 @@ function conditional_density_standard_error(summary::Histogram2D, x::Real, ys::A
                                             h_y::Real)
   _check_bandwidths(h_x, h_y)
   _check_cd_se(kernel_x, kernel_y)
-  P, D = _y_profile(summary, x, kernel_x, h_x)
-  return [_cd_value_and_se(summary, P, D, y, kernel_x, kernel_y, h_x, h_y)[2] for y in ys]
+  profiles = _y_profiles(summary, x, kernel_x, h_x)
+  return [_cd_value_and_se(summary, profiles, y, kernel_x, kernel_y, h_x, h_y)[2] for y in ys]
 end
 
 
@@ -321,8 +341,8 @@ function conditional_density_with_standard_error(summary::Histogram2D, x::Real, 
                                                  h_y::Real)
   _check_bandwidths(h_x, h_y)
   _check_cd_se(kernel_x, kernel_y)
-  P, D = _y_profile(summary, x, kernel_x, h_x)
-  v, se = _cd_value_and_se(summary, P, D, y, kernel_x, kernel_y, h_x, h_y)
+  profiles = _y_profiles(summary, x, kernel_x, h_x)
+  v, se = _cd_value_and_se(summary, profiles, y, kernel_x, kernel_y, h_x, h_y)
   return (value = v, standard_error = se)
 end
 
@@ -332,8 +352,8 @@ function conditional_density_with_standard_error(summary::Histogram2D, x::Real, 
                                                  h_y::Real)
   _check_bandwidths(h_x, h_y)
   _check_cd_se(kernel_x, kernel_y)
-  P, D = _y_profile(summary, x, kernel_x, h_x)
-  vses = [_cd_value_and_se(summary, P, D, y, kernel_x, kernel_y, h_x, h_y) for y in ys]
+  profiles = _y_profiles(summary, x, kernel_x, h_x)
+  vses = [_cd_value_and_se(summary, profiles, y, kernel_x, kernel_y, h_x, h_y) for y in ys]
   return (value = [vs[1] for vs in vses], standard_error = [vs[2] for vs in vses])
 end
 

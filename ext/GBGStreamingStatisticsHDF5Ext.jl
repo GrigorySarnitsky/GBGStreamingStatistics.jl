@@ -10,9 +10,9 @@ import GBGStreamingStatistics.Histograms: write_histogram, read_histogram
 
 const TAG_1D = "GBGStreamingStatistics.Histogram1D"
 const TAG_2D = "GBGStreamingStatistics.Histogram2D"
-# version 2 of the 1-D group adds the `squared_weights` dataset of a Float-count summary
+# version 2 of either group adds the `squared_weights` dataset of a Float-count summary
 const SCHEMA_VERSION_1D = 2
-const SCHEMA_VERSION_2D = 1
+const SCHEMA_VERSION_2D = 2
 
 
 # --- write: create the subgroup, store the host arrays as datasets and the scalars as attributes ---
@@ -37,6 +37,7 @@ function write_histogram(parent::HDF5.H5DataStore, name::AbstractString, h::Hist
   g = create_group(parent, name)
   g["counts"] = Array(h.counts)
   g["powersums"] = Array(h.powersums)
+  h.squared_weights === nothing || (g["squared_weights"] = Array(h.squared_weights))
   a = attrs(g)
   a["type"] = TAG_2D
   a["version"] = SCHEMA_VERSION_2D
@@ -63,6 +64,15 @@ end
 # --- read: dispatch on the stored type tag, reconstruct via the public constructor (which fixes the
 # element types from the stored datasets, so the count-eltype cone variant is preserved), copy arrays in ---
 
+# a version-1 file has no squared weights and they cannot be recovered: mark them unknown, not guessed
+function _read_squared_weights!(h, g)
+  h.squared_weights === nothing && return h
+  haskey(g, "squared_weights") ? copyto!(h.squared_weights, read(g["squared_weights"])) :
+                                 fill!(h.squared_weights, NaN)
+  return h
+end
+
+
 function read_histogram(parent::HDF5.H5DataStore, name::AbstractString)
   haskey(parent, name) ||
     throw(ArgumentError("read_histogram: no object named \"$name\" under the given parent"))
@@ -79,12 +89,7 @@ function read_histogram(parent::HDF5.H5DataStore, name::AbstractString)
                     order = size(powersums, 1), accumulator_type = eltype(powersums), count_type = eltype(counts))
     copyto!(h.counts, counts)
     copyto!(h.powersums, powersums)
-    if h.squared_weights !== nothing
-      # a version-1 file has no squared weights and they cannot be recovered: mark them unknown, not guessed
-      haskey(g, "squared_weights") ? copyto!(h.squared_weights, read(g["squared_weights"])) :
-                                     fill!(h.squared_weights, NaN)
-    end
-    return h
+    return _read_squared_weights!(h, g)
   elseif tag == TAG_2D
     counts = read(g["counts"])
     powersums = read(g["powersums"])
@@ -93,7 +98,7 @@ function read_histogram(parent::HDF5.H5DataStore, name::AbstractString)
                     lag = Int(attrs(g)["lag"]), accumulator_type = eltype(powersums), count_type = eltype(counts))
     copyto!(h.counts, counts)
     copyto!(h.powersums, powersums)
-    return h
+    return _read_squared_weights!(h, g)
   else
     throw(ArgumentError("read_histogram: unrecognized histogram type tag \"$tag\" in group \"$name\""))
   end

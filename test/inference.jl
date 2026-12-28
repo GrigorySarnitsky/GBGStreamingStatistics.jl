@@ -63,6 +63,16 @@ using Random
       @test (@inferred density(weighted, points)) !== nothing
       @test (@inferred density_with_standard_error(weighted, points)) !== nothing
     end
+    weighted_joint = Histogram2D(-1.25, 1.25, 60, -1.25, 1.25, 60; count_type = Float64)
+    observe_pairs!(weighted_joint, x, x; weight = 0.3)
+    @test (@inferred effective_sample_size(weighted_joint)) !== nothing
+    for points in (xs, 0.1)
+      @test (@inferred conditional_expectation_with_standard_error(weighted_joint, cos, points; h = 0.2)) !== nothing
+      @test (@inferred conditional_variance_with_standard_error(weighted_joint, points; h = 0.2)) !== nothing
+      @test (@inferred conditional_density_with_standard_error(weighted_joint, 0.1, points; h_x = 0.2, h_y = 0.2)) !== nothing
+      @test (@inferred conditional_pushforward_density_with_standard_error(weighted_joint, cos, 0.1, points; h_x = 0.2, h_z = 0.2)) !== nothing
+      @test (@inferred bandwidth(weighted_joint, points)) !== nothing
+    end
   end
 
   @testset "the conditional readouts" begin

@@ -257,11 +257,11 @@ module = "Bandwidth"
 
 [module]
 Accumulators = 1
-Histograms = 51   # 33 → 35 on 2026-10-19: `_host` (a CPU array as it is, a device array copied) — the readouts no longer copy a CPU summary; 35 → 39 on 2026-10-20: `_check_array_family`, `_zeroed`, `_backend`, `_check_same_backend` — the array-family constructors and the backend check; 39 → 40 on 2026-10-20: `_bin` — the scatter range-checks in floating point, so no conversion can throw on a device; 40 → 42 on 2026-12-21: `_histogram1d`, `_histogram2d` — the constructors take their type options positionally, so the summary's type is inferred; 42 → 51 on 2026-12-27: weighted samples — `effective_sample_size`, `_squared_weights`, `_zeroed_squared_weights` ×2, `_add_squared_weight!` ×2, `_merge_squared_weights!` ×2, `_checked_weight`
+Histograms = 52   # 33 → 35 on 2026-10-19: `_host` (a CPU array as it is, a device array copied) — the readouts no longer copy a CPU summary; 35 → 39 on 2026-10-20: `_check_array_family`, `_zeroed`, `_backend`, `_check_same_backend` — the array-family constructors and the backend check; 39 → 40 on 2026-10-20: `_bin` — the scatter range-checks in floating point, so no conversion can throw on a device; 40 → 42 on 2026-12-21: `_histogram1d`, `_histogram2d` — the constructors take their type options positionally, so the summary's type is inferred; 42 → 51 on 2026-12-27: weighted samples — `effective_sample_size`, `_squared_weights`, `_zeroed_squared_weights` ×2, `_add_squared_weight!` ×2, `_merge_squared_weights!` ×2, `_checked_weight`; 51 → 52 on 2026-12-28: weighted pairs — `_squared_weight_summary`
 Kernels = 8      # 10 → 8 on 2026-10-17: `_quad`'s two defaults became keywords, so its three positional-default methods are one
 Expectations = 24   # 21 → 24 on 2026-12-27: weighted samples — `_squared_weight_quadrature`, `_interpolant_coeffs`, `_expectation_se`
 LocalPolynomial = 4
 MarginalDensity = 42   # 28 → 39 on 2026-12-21: `density` split into one function per estimator branch (`_density`, `_density_unnormalized`, `_density_start`, `_density_asymmetric`, `_density_symmetric`, `_density_abramson`) and their helpers (`_eachpoint` ×2, `_positive_bandwidth`, `_renormalized` ×2), so it is type-inferred; 39 → 42 on 2026-12-27: weighted samples — `_squared_weight_ratios` ×3
-ConditionalExpectations = 28
-ConditionalDensity = 15
-Bandwidth = 21   # 20 → 21 on 2026-12-27: weighted samples — `_effective_counts`
+ConditionalExpectations = 30   # 28 → 30 on 2026-12-28: weighted pairs — `_ce_columns`, `_residual_response` ×2 (`_cpf_setup` replaces `_cpf_leverage`)
+ConditionalDensity = 16   # 15 → 16 on 2026-12-28: weighted pairs — `_y_profiles`
+Bandwidth = 22   # 20 → 21 on 2026-12-27: weighted samples — `_effective_counts`; 21 → 22 on 2026-12-28: weighted pairs — `_checked_effective_size`

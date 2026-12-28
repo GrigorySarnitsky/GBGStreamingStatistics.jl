@@ -173,12 +173,12 @@ _order(summary::Histogram1D) = size(summary.powersums, 1)
 _bincenter(summary::Histogram1D, i::Integer) = summary.lower + (oftype(summary.lower, i) - oftype(summary.lower, 0.5)) / summary.scale
 _total(summary::Histogram1D) = sum(summary.counts)
 
-# The per-bin sums of squared weights, whichever way the summary holds them.
-_squared_weights(summary::Histogram1D) = summary.squared_weights === nothing ? summary.counts : summary.squared_weights
+# The per-bin (per-cell) sums of squared weights, whichever way the summary holds them.
+_squared_weights(summary::AbstractAccumulator) = summary.squared_weights === nothing ? summary.counts : summary.squared_weights
 
 
 """
-    effective_sample_size(summary::Histogram1D) -> n_eff
+    effective_sample_size(summary) -> n_eff
 
 The effective sample size of the samples in `summary`, whose weights are ``\\lambda_i``, is (Owen 2013)
 
@@ -195,7 +195,8 @@ standard errors and the corrected `var` and `std` use it as the number of sample
 samples. It is a finite-sample quantity with no population estimand: an empty summary gives `0`, and one whose
 squared weights are unknown (see [`read_histogram`](@ref GBGStreamingStatistics.Histograms.read_histogram)) `NaN`.
 
-The argument is `summary`, the [`Histogram1D`](@ref GBGStreamingStatistics.Histograms.Histogram1D) of the samples.
+The argument is `summary`, the [`Histogram1D`](@ref GBGStreamingStatistics.Histograms.Histogram1D) or
+[`Histogram2D`](@ref GBGStreamingStatistics.Histograms.Histogram2D) of the samples, a pair being one sample.
 
 ```jldoctest
 julia> summary = Histogram1D(-5.0, 5.0, 1000; count_type = Float64);
@@ -211,7 +212,7 @@ julia> # (1 + 1 + 2)^2 / (1 + 1 + 4)
 
 Reference: A. B. Owen (2013), [*Monte Carlo Theory, Methods and Examples*](https://artowen.su.domains/mc/) (no DOI), ch. 9.
 """
-function effective_sample_size(summary::Histogram1D)
+function effective_sample_size(summary::AbstractAccumulator)
   total = float(_total(summary))
   (summary.squared_weights === nothing || iszero(total)) && return total   # every weight is 1, or no sample yet
   return total^2 / sum(summary.squared_weights)
@@ -277,16 +278,16 @@ end
 
 
 # The weight in the counts' element type, refused where it cannot be one.
-function _checked_weight(summary::Histogram1D, weight)
+function _checked_weight(summary, weight, op)
   (isfinite(weight) && weight ≥ 0) ||
-    throw(ArgumentError("observe!: the weight must be finite and nonnegative (got weight = $weight)"))
-  isone(weight) || _require_float_counts(summary, "a weighted observe!")
+    throw(ArgumentError("$op: the weight must be finite and nonnegative (got weight = $weight)"))
+  isone(weight) || _require_float_counts(summary, "a weighted $op")
   return convert(eltype(summary.counts), weight)
 end
 
 
 function observe!(summary::Histogram1D, batch; weight::Real = 1)
-  λ = _checked_weight(summary, weight)
+  λ = _checked_weight(summary, weight, "observe!")
   _check_same_backend(summary, batch, "observe!")
   backend = get_backend(summary.counts)
   _scatter1d!(backend)(summary.counts, summary.powersums, summary.squared_weights, batch, λ, summary.lower,
@@ -298,7 +299,7 @@ end
 
 # Scalar fold — a direct host update (scalar-indexes the summary, so host arrays only; batch on GPU).
 function observe!(summary::Histogram1D, batch::Real; weight::Real = 1)
-  λ = _checked_weight(summary, weight)
+  λ = _checked_weight(summary, weight, "observe!")
   t = (batch - summary.lower) * summary.scale
   (0 ≤ t < _nbins(summary)) || return summary
   i = _bin(t)
@@ -377,8 +378,9 @@ S_{02}`` — the local sufficient statistic for the joint density and for local-
 For a two-time quantity, the value ``X(t)`` and the later response ``Y(t+\\tau)`` of one source (a stream
 trajectory) are paired; the lag ``\\tau`` is an explicit label on the summary. Pairs outside
 the box are skipped. Accumulation (atomic scatter), `merge!` by addition, `Float64` accumulation and the
-`count_type = Float64` Float-count / cone variant (for
-[`scale!`](@ref GBGStreamingStatistics.Accumulators.scale!) and weighted [`merge!`](@ref Base.merge!))
+`count_type = Float64` Float-count / cone variant (for weighted pairs,
+[`scale!`](@ref GBGStreamingStatistics.Accumulators.scale!) and weighted [`merge!`](@ref Base.merge!)),
+whose cells also carry their sums of squared weights,
 are as for [`Histogram1D`](@ref GBGStreamingStatistics.Histograms.Histogram1D).
 
 # Arguments
@@ -394,8 +396,8 @@ are as for [`Histogram1D`](@ref GBGStreamingStatistics.Histograms.Histogram1D).
   variant.
 
 
-A freshly constructed summary is empty (`counts`, `powersums` all zeros), and `merge!` adds `counts`
-and `powersums` (it requires a matching box, numbers of cells and `lag`).
+A freshly constructed summary is empty (its arrays all zeros), and `merge!` adds the arrays
+(it requires a matching box, numbers of cells and `lag`).
 
 ```jldoctest
 julia> # 100×100 cells over the box
@@ -419,15 +421,17 @@ The fields hold the summary's whole internal state, distinct from the constructo
 - `lag` — the lag ``\\tau`` this joint summary is accumulated at (`0` for the static joint).
 - `counts` — per-cell counts, of length `n_x` times `n_y` (cell `(i_x, i_y)` at `i_x + (i_y-1)*n_x`; `UInt64`, or `count_type`).
 - `powersums` — ``5 \\times (\\texttt{n\\_x} \\cdot \\texttt{n\\_y})``: rows ``S_{10}, S_{01}, S_{20}, S_{11}, S_{02}`` about the cell center.
+- `squared_weights` — per-cell sums of squared weights, laid out as `counts`; `nothing` for integer counts.
 """
-struct Histogram2D{T<:AbstractFloat,C<:AbstractVector,M<:AbstractMatrix} <: AbstractAccumulator
+struct Histogram2D{T<:AbstractFloat,C<:AbstractVector,M<:AbstractMatrix,W<:Union{Nothing,AbstractVector}} <: AbstractAccumulator
   lower_x::T; upper_x::T; scale_x::T     # x range and n_x/(upper_x−lower_x)
   lower_y::T; upper_y::T; scale_y::T     # y range and n_y/(upper_y−lower_y)
   n_x::Int
   n_y::Int
   lag::Int                       # the lag τ this joint summary is accumulated at (0 for the static joint)
-  counts::C                      # length n_x·n_y, per-cell integer counts (UInt64)
+  counts::C                      # length n_x·n_y, per-cell counts (UInt64, or the Float-count variant)
   powersums::M                   # 5 × (n_x·n_y): rows S_10, S_01, S_20, S_11, S_02 about the cell center
+  squared_weights::W             # length n_x·n_y, per-cell sums of squared weights; nothing for integer counts
 end
 
 
@@ -456,7 +460,9 @@ function _histogram2d(array_family::Type{<:AbstractArray}, lower_x::Real, upper_
   scale_y = T(n_y) / (yupperT - ylowerT)
   counts = _zeroed(array_family, count_type, (n_x * n_y,))
   powersums = _zeroed(array_family, accumulator_type, (5, n_x * n_y))
-  return Histogram2D(xlowerT, xupperT, scale_x, ylowerT, yupperT, scale_y, Int(n_x), Int(n_y), Int(lag), counts, powersums)
+  squared_weights = _zeroed_squared_weights(array_family, count_type, n_x * n_y)
+  return Histogram2D(xlowerT, xupperT, scale_x, ylowerT, yupperT, scale_y, Int(n_x), Int(n_y), Int(lag),
+                     counts, powersums, squared_weights)
 end
 
 
@@ -496,9 +502,24 @@ function _column_sums(summary::Histogram2D)
 end
 
 
-# The 2D scatter-add: one work-item per pair atomically accumulates the per-cell count and the five
-# order-2 bivariate power-sums about the cell center. Out-of-box pairs are skipped.
-@kernel function _scatter2d!(counts, powersums, @Const(xs), @Const(ys),
+# The joint summary with every weight squared, on the host: what the standard errors and the local bandwidth
+# reduce where the sums run over λ_i² instead of λ_i. The squared weights take the place of the counts; the
+# power-sums of λ_i² are not stored, so each cell's are its own times Q/n — its mean offsets, exact where the
+# weights are equal within the cell. With integer counts it is the summary itself, every weight being 1.
+function _squared_weight_summary(summary::Histogram2D)
+  summary.squared_weights === nothing && return summary
+  counts = _host(summary.counts)
+  squared_weights = _host(summary.squared_weights)
+  ratio = [iszero(n) ? zero(q) : q / n for (n, q) in zip(counts, squared_weights)]     # an empty cell stays empty
+  return Histogram2D(summary.lower_x, summary.upper_x, summary.scale_x, summary.lower_y, summary.upper_y,
+                     summary.scale_y, summary.n_x, summary.n_y, summary.lag,
+                     ifelse.(iszero.(counts), zero(eltype(squared_weights)), squared_weights), _host(summary.powersums) .* ratio', nothing)
+end
+
+
+# The 2D scatter-add: one work-item per pair atomically accumulates the per-cell count, the five
+# order-2 bivariate power-sums about the cell center and the squared weight. Out-of-box pairs are skipped.
+@kernel function _scatter2d!(counts, powersums, squared_weights, @Const(xs), @Const(ys), λ,
                              lower_x, scale_x, n_x, lower_y, scale_y, n_y)
   s = @index(Global, Linear)
   if s ≤ length(xs)
@@ -511,15 +532,16 @@ end
         i_x = _bin(t_x)
         i_y = _bin(t_y)
         cell = i_x + (i_y - 1) * n_x
-        Atomix.@atomic counts[cell] += one(eltype(counts))
+        Atomix.@atomic counts[cell] += λ
+        _add_squared_weight!(squared_weights, cell, λ)
         dx = x - (lower_x + (oftype(lower_x, i_x) - oftype(lower_x, 0.5)) / scale_x)
         dy = y - (lower_y + (oftype(lower_y, i_y) - oftype(lower_y, 0.5)) / scale_y)
         base = (cell - 1) * 5
-        Atomix.@atomic powersums[base + 1] += dx
-        Atomix.@atomic powersums[base + 2] += dy
-        Atomix.@atomic powersums[base + 3] += dx * dx
-        Atomix.@atomic powersums[base + 4] += dx * dy
-        Atomix.@atomic powersums[base + 5] += dy * dy
+        Atomix.@atomic powersums[base + 1] += λ * dx
+        Atomix.@atomic powersums[base + 2] += λ * dy
+        Atomix.@atomic powersums[base + 3] += λ * dx * dx
+        Atomix.@atomic powersums[base + 4] += λ * dx * dy
+        Atomix.@atomic powersums[base + 5] += λ * dy * dy
       end
     end
   end
@@ -527,7 +549,7 @@ end
 
 
 """
-    observe_pairs!(summary::Histogram2D, x_past, y_now) -> summary
+    observe_pairs!(summary::Histogram2D, x_past, y_now; weight = 1) -> summary
 
 Fold a batch of pre-formed pairs ``\\bigl(X(t),  Y(t+\\tau)\\bigr)`` into the per-lag summary in
 place (`x_past` holds ``X(t)``, `y_now` holds ``Y(t+\\tau)``, equal length) — the entry point that stores
@@ -536,19 +558,29 @@ everything that *produces* the pairs — the buffer of past ``X(t)`` snapshots, 
 trajectories) to sample, which lags to form, how often to start a pair — is the consumer's (the
 calling code's) responsibility, formed at the summary's lag ``\\tau``.
 
+With `weight`, every pair of the batch counts ``\\lambda`` times instead of once, for averages over uneven steps: the
+weighted samples, the [`effective_sample_size`](@ref GBGStreamingStatistics.Histograms.effective_sample_size)
+and the treatment of correlated ones are described under
+[`observe!`](@ref GBGStreamingStatistics.Accumulators.observe!), a pair being one sample. The standard errors and the local
+bandwidth of the conditional estimators allow for weights that depend on ``X`` or ``Y``. Where a few heavy pairs
+hold most of the weight near ``x``, the standard errors, above all that of the conditional variance, come out too small.
+
 # Arguments
 
 - `summary` — the per-lag joint `Histogram2D` the pairs are folded into.
 - `x_past` — the conditioning values ``X(t)``, one per pair.
 - `y_now` — the response values ``Y(t+\\tau)``, one per pair, in the same order as `x_past`.
+- `weight` — the nonnegative weight ``\\lambda`` of every pair in the batch, one number per call (default `1`); a
+  weight other than `1` needs floating-point counts (`count_type = Float64`).
 """
-function observe_pairs!(summary::Histogram2D, x_past, y_now)
+function observe_pairs!(summary::Histogram2D, x_past, y_now; weight::Real = 1)
+  λ = _checked_weight(summary, weight, "observe_pairs!")
   length(x_past) == length(y_now) ||
     throw(ArgumentError("observe_pairs!: x_past and y_now must have equal length"))
   _check_same_backend(summary, x_past, "observe_pairs!")
   _check_same_backend(summary, y_now, "observe_pairs!")
   backend = get_backend(summary.counts)
-  _scatter2d!(backend)(summary.counts, summary.powersums, x_past, y_now,
+  _scatter2d!(backend)(summary.counts, summary.powersums, summary.squared_weights, x_past, y_now, λ,
                        summary.lower_x, summary.scale_x, summary.n_x, summary.lower_y, summary.scale_y, summary.n_y; ndrange = length(x_past))
   synchronize(backend)
   return summary
@@ -563,13 +595,16 @@ function merge!(into::Histogram2D, from::Histogram2D; weight = 1)
   _compatible(into, from) ||
     throw(ArgumentError("merge!: 2D histograms must share box, cell counts, and lag"))
   _check_same_backend(into, from.counts, "merge!")
+  eltype(from.counts) <: AbstractFloat && _require_float_counts(into, "merging a Float-count summary")
   if isone(weight)
     into.counts .+= from.counts
     into.powersums .+= from.powersums
+    _merge_squared_weights!(into.squared_weights, _squared_weights(from), 1)
   else
     _require_float_counts(into, "a weighted merge!")
     into.counts .+= weight .* from.counts          # the cone: into += weight·from
     into.powersums .+= weight .* from.powersums
+    _merge_squared_weights!(into.squared_weights, _squared_weights(from), weight^2)
   end
   return into
 end
@@ -579,6 +614,7 @@ function scale!(summary::Histogram2D, weight)
   _require_float_counts(summary, "scale!")
   summary.counts .*= weight
   summary.powersums .*= weight
+  summary.squared_weights .*= weight^2
   return summary
 end
 
@@ -624,7 +660,8 @@ under `parent` (an open HDF5 `File` or `Group`), dispatching on the stored `type
 (for a `Histogram2D`) the lag are recovered bit-for-bit, and the result `merge!`s with other summaries of
 the same shape.
 
-A Float-count `Histogram1D` written before version 0.2 lacks the squared weights, which cannot be recovered: its
+A Float-count `Histogram1D` written before version 0.2, or `Histogram2D` before version 0.3, lacks the squared
+weights, which cannot be recovered: its
 standard errors and corrected `var` and `std` are `NaN`, and
 [`bandwidth`](@ref GBGStreamingStatistics.Bandwidth.bandwidth) throws.
 

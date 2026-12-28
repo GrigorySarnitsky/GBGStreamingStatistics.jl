@@ -47,8 +47,9 @@ per grid point per step. Everything else is second-order:
   hyperstatistical mixture (one weighted `merge!` per parameter value) and exponential forgetting (one
   `scale!` per block) cost a bin-sweep each, negligible beside the per-sample accumulation, and
   allocation-free like `merge!`. The `count_type = Float64` variant routes `observe!` through the GPU
-  atomic-*float* add — the same memory-/atomic-bound profile as the integer-count path. A `Histogram1D`
-  then adds one atomic per sample, the squared weight; the integer-count path compiles it away.
+  atomic-*float* add — the same memory-/atomic-bound profile as the integer-count path. It
+  then adds one atomic per sample or pair, the squared weight; the integer-count path compiles it away. On the RX 7900 XTX a
+  Float-count `Histogram2D` takes 13% longer for it (7.4 to 8.3 ms for ``256^3`` pairs). A standard error of a weighted joint summary reduces the cells a second time.
 
 ## Benchmark coverage contract
 

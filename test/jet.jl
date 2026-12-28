@@ -59,6 +59,17 @@ using GBGStreamingStatistics: Histograms, MarginalDensity, Bandwidth, Conditiona
   @test_call target_modules = mods conditional_pushforward_density_with_standard_error(joint, exp, 0.0, 0.0; h_x = 0.5, h_z = 0.5)
   @test_call target_modules = mods bandwidth(joint, 0.0; rule = :local)   # the response-aware local h⋆(x)
 
+  weighted_joint = Histogram2D(-5.0, 5.0, 50, -5.0, 5.0, 50; count_type = Float64)
+  @test_call target_modules = mods observe_pairs!(weighted_joint, xs, ys; weight = 0.3)
+  @test_call target_modules = mods merge!(weighted_joint, joint; weight = 0.3)
+  @test_call target_modules = mods scale!(weighted_joint, 0.3)
+  @test_call target_modules = mods effective_sample_size(weighted_joint)
+  @test_call target_modules = mods conditional_expectation_with_standard_error(weighted_joint, cos, 0.0; h = 0.5)
+  @test_call target_modules = mods conditional_variance_with_standard_error(weighted_joint, 0.0; h = 0.5)
+  @test_call target_modules = mods conditional_density_with_standard_error(weighted_joint, 0.0, 0.0; h_x = 0.5, h_y = 0.5)
+  @test_call target_modules = mods conditional_pushforward_density_with_standard_error(weighted_joint, exp, 0.0, 0.0; h_x = 0.5, h_z = 0.5)
+  @test_call target_modules = mods bandwidth(weighted_joint, 0.0)
+
   glag = Histogram2D(-5.0, 5.0, 50, -5.0, 5.0, 50; lag = 1)
   observe_pairs!(glag, xs, ys)
   @test_call target_modules = mods conditional_density(glag, 0.0, 0.0; h_x = 0.5, h_y = 0.5)

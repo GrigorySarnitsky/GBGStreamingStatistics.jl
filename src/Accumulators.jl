@@ -44,7 +44,7 @@ power-sums, `Float64` by default, never narrowed to the input element type).
 
 # Weighted samples
 
-With `weight` (``\\lambda``), which a `Histogram1D` accepts,
+With `weight` (``\\lambda``),
 every sample of the batch adds ``\\lambda`` instead of 1 to its bin's count, and ``\\lambda`` times each power of its
 offset to the power-sums: the result of accumulating the batch on its own and adding it by a
 [`merge!`](@ref Base.merge!) of that weight. With ``\\lambda_i`` the weight of sample ``i``, the summary then
@@ -153,9 +153,9 @@ each component to a probability measure; the conditional and transition estimato
 [`Histogram2D`](@ref GBGStreamingStatistics.Histograms.Histogram2D), then weight each component by its
 mass near the conditioning value, being ratios of linear functionals). This is post hoc, like the
 bandwidth. The
-[`effective_sample_size`](@ref GBGStreamingStatistics.Histograms.effective_sample_size) of a [`Histogram1D`](@ref GBGStreamingStatistics.Histograms.Histogram1D)
-stays right; a `Histogram2D` has none yet: its standard errors and local bandwidth read the total as ``n``. A weighted merge (``\\lambda \\ne 1``) requires `into` to have floating-point counts
-(built with `count_type = Float64`), as does merging a floating-point `Histogram1D`.
+[`effective_sample_size`](@ref GBGStreamingStatistics.Histograms.effective_sample_size)
+of the result stays right. A weighted merge (``\\lambda \\ne 1``) requires `into` to have floating-point counts
+(built with `count_type = Float64`), as does merging a floating-point summary.
 
 Being intrinsically a finite-sample operation, `merge!` has no population estimand of its own; its
 specification is the monoid (and, weighted, the cone) law, tested as *accumulate-then-merge equals
@@ -179,8 +179,7 @@ merge!(into::AbstractAccumulator, from::AbstractAccumulator; weight = 1) =
 Reweight `summary` in place by a nonnegative multiplier `weight`, written ``\\lambda`` — multiply every count and power-sum by it,
 giving the summary of the reweighted counting measure ``\\lambda \\cdot n\\mathbb{P}_n`` of the samples
 seen. Twice the weight is not twice the
-samples: scaling a [`Histogram1D`](@ref GBGStreamingStatistics.Histograms.Histogram1D) changes no estimate, bandwidth or standard error; a
-[`Histogram2D`](@ref GBGStreamingStatistics.Histograms.Histogram2D)'s errors and bandwidth change. With
+samples: scaling changes no estimate, bandwidth or standard error. With
 [`merge!`](@ref Base.merge!) this makes the unnormalized summaries a convex cone, not merely a monoid: `scale!` is the scalar action, `merge!`
 the addition.
 

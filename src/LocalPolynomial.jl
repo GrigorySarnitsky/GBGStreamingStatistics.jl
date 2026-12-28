@@ -114,28 +114,31 @@ function local_fit(locations, mass, response, x, kernel::K, degree, h) where {K}
 end
 
 
-# The leverage ℓ(x) of the local-polynomial value β̂_0 at x: Σ_j N_j ω_j², the sum of squared effective
-# regression weights (ω_j the weight `local_fit`'s β̂_0 places on column j's response, N_j = `weights[j]`).
+# The leverage ℓ(x) of the local-polynomial value β̂_0 at x: Σ_j Q_j ω_j², the sum over the samples of their
+# squared effective regression weights λ_i ω_j (ω_j the weight `local_fit`'s β̂_0 places on column j's response,
+# N_j = `weights[j]` the column's sum of the sample weights λ_i, Q_j = `squared_weights[j]` that of their
+# squares; both the sample count when every λ_i is 1).
 # This is the variance factor of β̂_0 — for a response whose per-column conditional variance is σ²(x),
 # Var(β̂_0) ≈ σ²(x)·ℓ(x) — so a standard error is √(ℓ(x) · noise-scale). Writing
 # ω_j = e_0ᵀ U⁻¹ (K_h(c_j−x)(c_j−x)^p)_{p=0..d} with U = [U_{r+s}]_{r,s=0}^d the design Hankel,
-# U_p = Σ_j N_j K_h(c_j−x)(c_j−x)^p, gives ℓ(x) = Σ_j N_j ω_j² = e_0ᵀ U⁻¹ W U⁻¹ e_0, where W = [W_{r+s}]
-# is the Hankel of the squared-kernel moments W_p = Σ_j N_j K_h(c_j−x)² (c_j−x)^p
+# U_p = Σ_j N_j K_h(c_j−x)(c_j−x)^p, gives ℓ(x) = Σ_j Q_j ω_j² = e_0ᵀ U⁻¹ W U⁻¹ e_0, where W = [W_{r+s}]
+# is the Hankel of the squared-kernel moments W_p = Σ_j Q_j K_h(c_j−x)² (c_j−x)^p
 # (the 1/h in K_h cancels between U and W). Degenerate design (too little local data) ⇒ NaN.
-function _leverage(locations, weights, x, kernel::K, degree, h) where {K}
+function _leverage(locations, weights, squared_weights, x, kernel::K, degree, h) where {K}
   hf = float(h)
   U_p = zeros(Float64, 2 * degree + 1)         # plain-kernel design moments U_p = Σ_j N_j K_h(c_j−x)(c_j−x)^p
-  W_p = zeros(Float64, 2 * degree + 1)         # squared-kernel moments      W_p = Σ_j N_j K_h(c_j−x)²(c_j−x)^p
+  W_p = zeros(Float64, 2 * degree + 1)         # squared-kernel moments      W_p = Σ_j Q_j K_h(c_j−x)²(c_j−x)^p
   @inbounds for j in eachindex(locations)
     wj = weights[j]
     iszero(wj) && continue
+    qj = squared_weights[j]
     kw = _kernel_weight(locations[j], x, kernel, hf)
     iszero(kw) && continue
     dloc = locations[j] - x
     p = 1.0
     for l in 0:2 * degree
       U_p[l + 1] += wj * kw * p
-      W_p[l + 1] += wj * kw^2 * p
+      W_p[l + 1] += qj * kw^2 * p
       p *= dloc
     end
   end
@@ -154,7 +157,7 @@ function _leverage(locations, weights, x, kernel::K, degree, h) where {K}
     return NaN
   end
   all(isfinite, u) || return NaN
-  return dot(u, W, u)                      # e_0ᵀ U⁻¹ W U⁻¹ e_0 = Σ_j N_j ω_j²
+  return dot(u, W, u)                      # e_0ᵀ U⁻¹ W U⁻¹ e_0 = Σ_j Q_j ω_j²
 end
 
 

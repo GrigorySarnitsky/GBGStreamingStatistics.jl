@@ -99,6 +99,26 @@ function run_gpu_suite(::Type{T}) where {T<:AbstractFloat}
     @test isapprox(Array(hd.powersums), hh.powersums; rtol = rtol)
   end
 
+  @testset "weighted observe_pairs!, scale! and merge! parity ($T)" begin
+    X = randn(T, 200_000); Y = T(0.6) .* X .+ T(0.8) .* randn(T, 200_000)
+    hosts = (Histogram2D(-6.0, 6.0, 60, -6.0, 6.0, 60; count_type = Float64), Histogram2D(-6.0, 6.0, 60, -6.0, 6.0, 60))
+    devices = (Histogram2D(DEVICE_FAMILY, -6.0, 6.0, 60, -6.0, 6.0, 60; count_type = Float64),
+               Histogram2D(DEVICE_FAMILY, -6.0, 6.0, 60, -6.0, 6.0, 60))
+    for ((w, plain), x, y) in ((hosts, X, Y), (devices, to_device(X), to_device(Y)))
+      observe_pairs!(w, x, y; weight = 0.3); observe_pairs!(w, y, x; weight = 1.7); scale!(w, 0.5)
+      observe_pairs!(plain, x, y); merge!(w, plain; weight = 0.2)
+    end
+    hw, dw = hosts[1], devices[1]
+    @test dw.squared_weights isa DEVICE_FAMILY
+    @test isapprox(Array(dw.counts), hw.counts; rtol = rtol)
+    @test isapprox(Array(dw.powersums), hw.powersums; rtol = rtol)
+    @test isapprox(Array(dw.squared_weights), hw.squared_weights; rtol = rtol)
+    @test effective_sample_size(dw) ≈ effective_sample_size(hw)
+    @test conditional_expectation_standard_error(dw, cos, 0.3; h = 0.4) ≈ conditional_expectation_standard_error(hw, cos, 0.3; h = 0.4)
+    @test conditional_density_standard_error(dw, 0.3, 0.1; h_x = 0.4, h_y = 0.3) ≈ conditional_density_standard_error(hw, 0.3, 0.1; h_x = 0.4, h_y = 0.3)
+    @test bandwidth(dw, 0.3) ≈ bandwidth(hw, 0.3)
+  end
+
   @testset "a field-shaped device batch folds in place ($T)" begin
     # A consumer's field is a 3-D device array (or a view of one); observe! reads it where it lies.
     field = randn(T, 32, 32, 16)
@@ -162,6 +182,9 @@ end
     @test !occursin("signal_exception", String(take!(io)))
     j = Histogram2D(DEVICE_FAMILY, -3.0, 3.0, 20, -3.0, 3.0, 20)
     io = IOBuffer(); DEVICE_CODE_LLVM(io, () -> observe_pairs!(j, vec(field), vec(field)))
+    @test !occursin("signal_exception", String(take!(io)))
+    jw = Histogram2D(DEVICE_FAMILY, -3.0, 3.0, 20, -3.0, 3.0, 20; count_type = Float64)
+    io = IOBuffer(); DEVICE_CODE_LLVM(io, () -> observe_pairs!(jw, vec(field), vec(field); weight = 0.3))
     @test !occursin("signal_exception", String(take!(io)))
     n = Histogram1D(DEVICE_FAMILY, 0.0, 10.0, 10); observe!(n, to_device([0.5, NaN, Inf, -Inf, 5.5]))
     @test sum(Array(n.counts)) == 2

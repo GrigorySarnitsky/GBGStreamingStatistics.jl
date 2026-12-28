@@ -90,9 +90,9 @@ estimands.
   Float-count variant); built in an **array family** (`Histogram1D(ROCArray, …)`, PF's allocating-
   constructor form) a summary is allocated on the device directly, and `observe!` / `observe_pairs!` /
   `merge!` refuse a summary and data on different backends;
-  a Float-count `Histogram1D` also keeps the per-bin sums of **squared weights** (added by `merge!`, scaled by
-  ``\lambda^2``), which give `effective_sample_size` (``n_{\mathrm{eff}}``) and the weighted standard errors — `observe!` takes a
-  `weight`; `Histogram2D` has neither yet (a recorded gap); `bin_index` (the binning map) is **archived**, the pre-quantization / index-ingestion path deferred. The **pure summary**
+  a Float-count summary also keeps the per-bin (per-cell) sums of **squared weights** (added by `merge!`, scaled by
+  ``\lambda^2``), which give `effective_sample_size` (``n_{\mathrm{eff}}``) and the weighted standard errors — `observe!` and
+  `observe_pairs!` take a `weight`; `bin_index` (the binning map) is **archived**, the pre-quantization / index-ingestion path deferred. The **pure summary**
   (accumulate / `merge!` / `scale!` / bin) — the shift-formula moment recovery (`mean` / `var` / `std` /
   `central_moment`) and the general quadrature moved to `Expectations` (§4.B); the power-sums it stores are
   their sufficient statistic. Owns `KernelAbstractions`, `Atomix`.
@@ -208,7 +208,7 @@ The PF discipline: a missing capability encodes a decision (`docs/ARCHITECTURE.m
    unnormalized summary is also **scalable** (`scale!`), so it lives in a convex cone — equal-weight
    `merge!` is the built special case, the weighted `merge!(into, from; weight)` and `scale!` the cone
    operations (§10 hyperstatistics / exponential forgetting, on the `count_type = Float64` variant). Tested:
-   accumulate-then-merge `=` accumulate-together, and the cone laws. A `Histogram1D`'s squared weights are additive too but
+   accumulate-then-merge `=` accumulate-together, and the cone laws. The squared weights are additive too but
    scale by ``\lambda^2``, so doubling the weights is not merging a second copy.
 4. **The hot path is allocation-free and backend-agnostic.** `observe!(summary, batch)` allocates only
    a bounded amount (the kernel launch), never an ``O(n)``/``O(bins)`` temporary (enforced by an
@@ -564,11 +564,11 @@ Mechanical bar:
     (1-D / cone / 2-D exact round-trip, the setindex! sugar, functional equality after reload,
     reload-preserves-merge, self-describing attributes, the error paths).
 
-16. **Weighted samples — `observe!(summary, batch; weight)` and `effective_sample_size`** (`Histogram1D`). The
+16. **Weighted samples — `observe!(summary, batch; weight)`, `observe_pairs!(…; weight)` and `effective_sample_size`.** The
     bandwidths, the corrected `var` / `std` and the standard errors read ``n_{\mathrm{eff}} = (\sum_i \lambda_i)^2/\sum_i \lambda_i^2`` and
-    the per-bin squared weights, never the total count, so the unit of the weights changes nothing. Correlation between
+    the per-bin squared weights, never the total count, so the unit of the weights changes nothing. The conditional readers reduce a `Histogram2D` a second time with squared
+    weights (`_squared_weight_summary`) for their standard errors and local bandwidth. Correlation between
     samples is not corrected; the `observe!` docstring says how to account for it. Tested in `test/weights.jl`.
-    `Histogram2D` is the recorded next step (its leverage needs its own derivation).
 
 **Next, in dependency order:**
 

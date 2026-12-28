@@ -9,7 +9,7 @@ module Bandwidth
 
 using FFTW
 
-using ..Histograms: Histogram1D, Histogram2D, _total, _bincenter, _column_sums, _host, effective_sample_size
+using ..Histograms: Histogram1D, Histogram2D, _total, _bincenter, _column_sums, _host, effective_sample_size, _squared_weight_summary
 using ..Expectations: _sample_std
 using ..LocalPolynomial: local_fit
 using ..Kernels: gaussian_kernel, _quad, AsymmetricKernel
@@ -27,6 +27,17 @@ import ..GBGStreamingStatistics: bandwidth
 function _effective_counts(summary::Histogram1D)
   n = effective_sample_size(summary)
   return Float64.(_host(summary.counts)) .* (n / float(_total(summary))), n
+end
+
+
+# The effective sample size a bandwidth is chosen for, refused where it is unknown or below two samples.
+function _checked_effective_size(summary)
+  n = effective_sample_size(summary)
+  isnan(n) && throw(ArgumentError("bandwidth: the summary's effective sample size is unknown (its file was " *
+    "written without squared weights, see `read_histogram`); pass the bandwidth `h` yourself"))
+  n ≥ 2 - 1e-8 ||                                  # two equal weights give 2 only to round-off
+    throw(ArgumentError("bandwidth needs an effective sample size of at least 2 (got $n)"))
+  return n
 end
 
 
@@ -419,11 +430,7 @@ joint-summary selector `bandwidth(summary::Histogram2D, x; rule = :local)` (belo
 """
 function bandwidth(summary::Histogram1D; rule::Symbol = :normal,
                    kernel = gaussian_kernel, degree::Integer = 0)
-  n = effective_sample_size(summary)
-  isnan(n) && throw(ArgumentError("bandwidth: the summary's effective sample size is unknown (its file was " *
-    "written without squared weights, see `read_histogram`); pass the bandwidth `h` yourself"))
-  n ≥ 2 - 1e-8 ||                                  # two equal weights give 2 only to round-off
-    throw(ArgumentError("bandwidth needs an effective sample size of at least 2 (got $n)"))
+  _checked_effective_size(summary)
   degree ≥ 0 || throw(ArgumentError("degree must be ≥ 0 (got $degree)"))
   if kernel isa AsymmetricKernel
     degree == 0 ||
@@ -463,11 +470,15 @@ end
 # from the one joint summary at a single pilot bandwidth, wider than h⋆ (the n^(−1/9) curvature rate, so
 # the second derivative is stable). Where the regression is locally linear (m'' → 0) the optimal h is
 # unbounded, so it is capped at the x-range.
+# For weighted samples the variance is that of a weighted mean: n f_X(x) becomes D²/D_Q, the local effective
+# sample size per unit length (D, D_Q the kernel sums of the weights and of their squares), and σ²(x) is
+# averaged under the squared weights. The bias does not depend on the weights' sizes, only on their shares.
 
 # The default pilot: σ̂_X n^(−1/9), the rule-of-thumb scale at the second-derivative (curvature) rate —
 # wider than the final h⋆ ∝ n^(−1/5), since estimating m'' needs a more stable (wider) window. σ̂_X is
-# the binned x-marginal standard deviation (the column centers, adequate for a pilot).
-function _local_pilot(c_x, N, n)
+# the binned x-marginal standard deviation (the column centers, adequate for a pilot); n = Σ_j N_j, and n_eff
+# is the number of samples.
+function _local_pilot(c_x, N, n, n_eff)
   xbar = 0.0
   @inbounds for j in eachindex(c_x)
     xbar += N[j] * c_x[j]
@@ -477,34 +488,36 @@ function _local_pilot(c_x, N, n)
   @inbounds for j in eachindex(c_x)
     v += N[j] * (c_x[j] - xbar)^2
   end
-  return sqrt(v / n) * n^(-1 / 9)
+  return sqrt(v / n) * n_eff^(-1 / 9)
 end
 
 
-function _hstar_at(c_x, N, sum_Y, SR2, n, x, kernel::K, pilot_bandwidth, R_K, mu_2, xrange) where {K}
-  fX = _kde_h(N, c_x, n, x, kernel, pilot_bandwidth)
-  fX > 0 || return oftype(fX, NaN)                       # x outside the data's support
-  sigma2 = local_fit(c_x, N, SR2, x, kernel, 1, pilot_bandwidth)[1]      # Fan–Yao conditional variance σ̂²(x)
+function _hstar_at((c_x, N, sum_Y, Q, SR2Q), x, kernel::K, pilot_bandwidth, R_K, mu_2, xrange) where {K}
+  D = _kde_h(N, c_x, 1, x, kernel, pilot_bandwidth)      # Σ_j N_j K_h(c_j − x) = n f̂_X(x)
+  D > 0 || return oftype(D, NaN)                         # x outside the data's support
+  D_Q = _kde_h(Q, c_x, 1, x, kernel, pilot_bandwidth)
+  sigma2 = local_fit(c_x, Q, SR2Q, x, kernel, 1, pilot_bandwidth)[1]      # Fan–Yao conditional variance σ̂²(x)
   mpp = 2 * local_fit(c_x, N, sum_Y, x, kernel, 2, pilot_bandwidth)[3]    # m̂''(x) = 2 β̂₂
-  (isfinite(sigma2) && isfinite(mpp)) || return oftype(fX, NaN)
+  (isfinite(sigma2) && isfinite(mpp)) || return oftype(D, NaN)
   sigma2 = max(sigma2, 0.0)
-  denom = mu_2^2 * mpp^2 * fX * n
-  denom > 0 || return oftype(fX, xrange)                 # locally linear (m̂'' ≈ 0) ⇒ h unbounded; cap
+  denom = mu_2^2 * mpp^2 * D * (D / D_Q)
+  denom > 0 || return oftype(D, xrange)                 # locally linear (m̂'' ≈ 0) ⇒ h unbounded; cap
   return min((R_K * sigma2 / denom)^(1 / 5), xrange)
 end
 
 
 function _local_setup(summary::Histogram2D, kernel::K, pilot_bandwidth) where {K}
   c_x, N, sum_Y, sum_Y2 = _column_sums(summary)
-  n = sum(N)
-  n ≥ 2 || throw(ArgumentError("bandwidth needs at least 2 samples (got n = $n)"))
-  hp = pilot_bandwidth === nothing ? _local_pilot(c_x, N, n) : float(pilot_bandwidth)
+  n_eff = _checked_effective_size(summary)
+  hp = pilot_bandwidth === nothing ? _local_pilot(c_x, N, sum(N), n_eff) : float(pilot_bandwidth)
   hp > 0 || throw(ArgumentError("pilot bandwidth pilot_bandwidth must be positive (got pilot_bandwidth = $hp)"))
   R_K = _quad(v -> kernel(v)^2)
   mu_2 = _quad(v -> v^2 * kernel(v))
   xrange = summary.upper_x - summary.lower_x
-  SR2 = _residual_response(c_x, N, sum_Y, sum_Y2, kernel, 1, hp)   # Fan–Yao residual response for σ²(x)
-  return c_x, N, sum_Y, SR2, n, hp, R_K, mu_2, xrange
+  squared = _squared_weight_summary(summary)
+  totals = squared === summary ? (N, sum_Y, sum_Y2) : _column_sums(squared)[2:4]
+  SR2Q = _residual_response(c_x, N, sum_Y, totals, kernel, 1, hp)   # Fan–Yao residual response for σ²(x)
+  return (c_x, N, sum_Y, totals[1], SR2Q), hp, R_K, mu_2, xrange
 end
 
 
@@ -535,7 +548,15 @@ of the degree-2 local-polynomial fit), and ``f_X(x)`` from the binned KDE of the
 Because estimating a second derivative needs a wider window than the final fit, the default pilot is the curvature-rate rule of thumb
 ``\\hat\\sigma_X  n^{-1/9}`` (the conditioning variable's sample standard deviation times that power of the
 sample size); where the regression is locally linear (``m''(x) \\to 0``) the optimal
-bandwidth is unbounded, so it is capped at the x-range. Returns the bandwidth, a vector for a vector `x`; `NaN` marks an
+bandwidth is unbounded, so it is capped at the x-range. For pairs of weights ``\\lambda_i`` the pilot reads the
+[`effective_sample_size`](@ref GBGStreamingStatistics.Histograms.effective_sample_size) for ``n``, ``\\sigma^2(x)`` is
+averaged with the weights ``\\lambda_i^2``, and the count ``n f_X(x)`` becomes, with ``h`` the pilot,
+
+```math
+\\frac{\\bigl(\\sum_i \\lambda_i K_h(X_i - x)\\bigr)^2}{\\sum_i \\lambda_i^2 K_h(X_i - x)} .
+```
+
+Returns the bandwidth, a vector for a vector `x`; `NaN` marks an
 ``x`` off the data's support.
 
 # Arguments
@@ -558,8 +579,8 @@ function bandwidth(summary::Histogram2D, x::Real; rule::Symbol = :local,
   rule === :local ||
     throw(ArgumentError("a joint summary supports only rule = :local (the response-aware local " *
                         "plug-in); got :$rule"))
-  c_x, N, sum_Y, SR2, n, hp, R_K, mu_2, xrange = _local_setup(summary, kernel, pilot_bandwidth)
-  return _hstar_at(c_x, N, sum_Y, SR2, n, x, kernel, hp, R_K, mu_2, xrange)
+  columns, hp, R_K, mu_2, xrange = _local_setup(summary, kernel, pilot_bandwidth)
+  return _hstar_at(columns, x, kernel, hp, R_K, mu_2, xrange)
 end
 
 function bandwidth(summary::Histogram2D, xs::AbstractVector; rule::Symbol = :local,
@@ -567,8 +588,8 @@ function bandwidth(summary::Histogram2D, xs::AbstractVector; rule::Symbol = :loc
   rule === :local ||
     throw(ArgumentError("a joint summary supports only rule = :local (the response-aware local " *
                         "plug-in); got :$rule"))
-  c_x, N, sum_Y, SR2, n, hp, R_K, mu_2, xrange = _local_setup(summary, kernel, pilot_bandwidth)
-  return [_hstar_at(c_x, N, sum_Y, SR2, n, x, kernel, hp, R_K, mu_2, xrange) for x in xs]
+  columns, hp, R_K, mu_2, xrange = _local_setup(summary, kernel, pilot_bandwidth)
+  return [_hstar_at(columns, x, kernel, hp, R_K, mu_2, xrange) for x in xs]
 end
 
 end # module Bandwidth

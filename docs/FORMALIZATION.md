@@ -83,8 +83,8 @@ recorded in `ARCHITECTURE.md` §4 meanwhile.
 ## The cone — `scale!`, weighted `merge!`, hyperstatistics (§10)
 
 - **Object.** the summary monoid ``(\mathcal{S}, \oplus, 0)`` of the previous entry, equipped also with a
-  nonnegative scalar action ``\lambda \cdot T`` (`scale!` — multiply every count and power-sum by ``\lambda \ge 0``, and a
-  `Histogram1D`'s squared weights by ``\lambda^2``),
+  nonnegative scalar action ``\lambda \cdot T`` (`scale!` — multiply every count and power-sum by ``\lambda \ge 0``, and
+  the squared weights by ``\lambda^2``),
   making the counts and power-sums a *convex cone*: closed under ``\oplus`` and under nonnegative scaling, hence
   under all nonnegative linear combinations ``\sum_k \pi_k T_k`` (the weighted
   `merge!(into, from; weight)` with `weight` as ``\lambda``, ``\texttt{into} \mathrel{+}= \lambda \cdot \texttt{from}``; the
@@ -113,7 +113,7 @@ recorded in `ARCHITECTURE.md` §4 meanwhile.
   `scale!` preserves the *normalized* distribution: the mean and the uncorrected central moments are exact
   invariants. The squared weights obey the same three laws but not ``(\lambda + \lambda') \cdot T = (\lambda \cdot T) \oplus (\lambda' \cdot T)``,
   which holds for the counts and power-sums alone: a sample of weight 2 is not two samples.
-- **Effective sample size** (`effective_sample_size`; `Histogram1D`). ``n_{\mathrm{eff}}(T) = (\sum_i \lambda_i)^2/\sum_i \lambda_i^2``
+- **Effective sample size** (`effective_sample_size`). ``n_{\mathrm{eff}}(T) = (\sum_i \lambda_i)^2/\sum_i \lambda_i^2``
   (Owen 2013), so ``n_{\mathrm{eff}}(\lambda \cdot T) = n_{\mathrm{eff}}(T)`` while merging ``J`` copies gives ``J n_{\mathrm{eff}}(T)``. It replaces ``n`` in
   the bandwidths, the standard errors and Bessel's factor: for weights independent of the values,
   ``\mathbb{E}[\hat\sigma_X^2] = \operatorname{Var}(X)(1 - 1/n_{\mathrm{eff}})`` exactly, so the corrected variance is unbiased. For a mixture,
@@ -123,9 +123,6 @@ recorded in `ARCHITECTURE.md` §4 meanwhile.
   folding the next block gives a geometrically down-weighted summary (a total weight of ``1/(1-\lambda)``
   equal blocks, and ``(1+\lambda)/(1-\lambda)`` blocks of effective samples);
   the recovered mean is the exact ``\lambda``-weighted mean of the blocks.
-- **Caveat.** a `Histogram2D` does not store squared weights: its standard errors and its local bandwidth read the
-  total mass ``n(T) = \sum_k \pi_k`` as the sample size, so give them ``h`` and rescale the weights to a representative
-  sample size.
 - **Test.** `test/hyperstatistics.jl` — the cone laws (`scale!` homogeneity / distributivity, weighted
   merge ``=`` scale-then-merge, ``\lambda = 1`` ``=`` plain `merge!`, the Float-count guard); the
   discrete Gaussian-mixture oracle; the ``\chi^2``-superstatistics → Student-``\mathrm{t}`` oracle
@@ -369,6 +366,13 @@ recorded in `ARCHITECTURE.md` §4 meanwhile.
   matches the empirical standard deviation of `conditional_mean` across ``J`` independent datasets (to
   ``20\%`` at the density peak, where the finite-``h`` leverage corrections are smallest); the leading-order
   closed form; positivity, tail growth, off-support `NaN`, general ``g``, scalar ``=`` vector.
+- **Weighted samples.** ``\operatorname{SE}^2 = \bigl(\sum_j Q_j \omega_j^2\bigr) \widehat{\mathbb{E}}_{\lambda^2}\bigl[(g(Y) - \widehat{\mathbb{E}}[g\mid X = x])^2 \mid X = x\bigr]``,
+  with ``Q_j`` the ``x``-column's sum of squared weights and ``\widehat{\mathbb{E}}_{\lambda^2}`` the same local fit with ``\lambda_i^2`` in place of
+  ``\lambda_i``. It follows from the least-squares variance ``\sum_i (\lambda_i \omega_{j(i)})^2 \operatorname{Var}(g(Y_i)\mid X_i)`` of the fit, ``j(i)`` the column of pair ``i``
+  (Calonico, Cattaneo & Farrell 2019, §2.2, whose kernel weights the ``\lambda_i`` multiply), with the variance taken
+  constant over the window; a common factor of the weights cancels. Within a cell ``\lambda_i^2`` is read as ``\lambda_i`` times the cell's ratio of squared
+  weights to weights. The conditional variance's error is the case ``g(y) = (y - \hat m(x))^2``. Tested in `test/weights.jl` against
+  the raw pairs and by the Monte-Carlo spread.
 
 ## Response-aware local bandwidth (§4.5) — `bandwidth(::Histogram2D, x; rule = :local)`
 
@@ -385,6 +389,10 @@ recorded in `ARCHITECTURE.md` §4 meanwhile.
   KDE); ``R(K)``, ``\mu_2(K)`` by quadrature. The default pilot is the curvature-rate rule of thumb
   ``\hat\sigma_X n^{-1/9}`` (wider than ``h^\star(x)``, so the second derivative is stable); where the
   regression is locally linear (``m'' \to 0``) the optimal ``h`` is unbounded, capped at the x-range.
+- **Weighted samples.** the variance term is that of a weighted mean, so ``n \hat f_X(x)`` becomes ``D^2/D_{\lambda^2}``, with ``D`` and
+  ``D_{\lambda^2}`` the sums of ``K_h(c_j - x)`` over the bins with the weights ``N_j`` and ``Q_j``; ``\hat\sigma^2(x)`` is averaged with the
+  ``\lambda_i^2``, about the ``\lambda_i``-weighted mean; the pilot reads ``n_{\mathrm{eff}}``. Tested in `test/weights.jl`: for weights
+  unrelated to the pairs, the choice on ``n_{\mathrm{eff}}`` unweighted ones.
 - **Consistency claim.** with consistent pilots ``\hat\sigma^2(x) \to \sigma^2(x)``, ``\hat m'' \to m''``,
   ``\hat f_X \to f_X``, the plug-in is consistent for ``h^\star(x) \sim n^{-1/5}``; each pilot enters
   through a weak (``1/5``-power) factor, so ``h^\star(x)`` is robust to pilot error.
@@ -435,6 +443,7 @@ recorded in `ARCHITECTURE.md` §4 meanwhile.
 - **Estimand.** the pointwise standard error of ``\hat f_{Y\mid X}(y\mid x)``, ``\operatorname{SE}(y\mid x) = \sqrt{\operatorname{Var}\hat f_{Y\mid X}(y\mid x)}`` with the two-term double-kernel variance ``\operatorname{Var}\hat f_{Y\mid X}(y\mid x) \approx R(K_x)/(n h_x f_X(x)) \cdot [R(K_y) f_{Y\mid X}(y\mid x)/h_y - f_{Y\mid X}(y\mid x)^2]`` (Hyndman, Bashtannyk & Grunwald 1996): the sum of the squared ``x``-weights times the variance of one response-kernel term.
 - **Estimator.** ``\sqrt{R(K_x)/(h_x D) \cdot [R(K_y) \hat f_{Y\mid X}(y\mid x)/h_y - \hat f_{Y\mid X}(y\mid x)^2]}`` from the recovered ``\hat f_{Y\mid X}(y\mid x)``, the roughnesses ``R(K) = \int K^2`` (by quadrature), and the ``x``-window denominator ``D = \sum_j N_j K_{h_x}(c^x_j - x) = n \hat f_X(x)`` the estimator already forms. It is the two-dimensional analog of `density_standard_error`, the ``x``-window effective sample size ``n h_x \hat f_X(x)`` replacing ``n``. `transition_density_standard_error` is the same on a lag-``\tau`` joint; `conditional_density_with_standard_error` returns the ``(\texttt{value}, \texttt{standard\_error})`` `NamedTuple` from one profile. Symmetric kernels (the asymmetric-``K_y`` variance a recorded gap).
 - **Consistency claim.** it estimates the leading double-kernel sampling variance (not the ``O(h^2)`` smoothing bias); the two-term form matches the finite-sample spread, and the relative error ``\operatorname{SE}/\hat f_{Y\mid X}`` is ``O\bigl((n h_x h_y)^{-1/2}\bigr)`` — the 2-D effective sample size.
+- **Weighted samples.** ``\operatorname{SE}^2 = \frac{R(K_x) D_{\lambda^2}}{h_x D^2} \bigl[R(K_y) \hat f_{\lambda^2}/h_y - 2 \hat f_{Y\mid X} \hat f_{\lambda^2} + \hat f_{Y\mid X}^2\bigr]``, with ``D_{\lambda^2}`` and ``\hat f_{\lambda^2}`` the ``x``-window denominator and the conditional density that ``\lambda_i^2`` in place of ``\lambda_i`` gives; equal weights return the form above. The pushforward's error takes the same bracket times ``\sum_j Q_j \omega_j^2``. Derived from the variance of a weighted mean, as for `density_standard_error`; tested by the Monte-Carlo spread in `test/weights.jl`.
 - **Test.** `test/conditionaldensity.jl` — the SE equals the two-term closed form (with the true ``f_{Y\mid X}``, ``f_X``) to ``6\%``; a Monte-Carlo check (predicted SE ``=`` the empirical spread of ``\hat f_{Y\mid X}(0\mid 0)`` across 200 independent datasets to ``12\%``); the exact ``n^{-1/2}`` copy-merge scaling and the asymptotic ``h_y^{-1/2}`` bandwidth scaling; the paired reader and the `transition_density` aliases match the separate calls; off-support `NaN`, and the asymmetric-kernel gap throws.
 
 ## Power-sum quadrature — expectation of a functional (§4.B) — `expectation`
